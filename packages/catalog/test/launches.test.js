@@ -119,3 +119,34 @@ test('GTO launch: the rocket body defines the insertion ellipse; ascent climbs t
   const fallback = ascentModel({ lat, lon, net, groupStates: payloads.map(at(t0)) });
   assert.equal(fallback.transferAssumed, true); assert.ok(Math.abs(fallback.perigeeKm - 200) < 1e-6 && fallback.apogeeKm > 35000);
 });
+
+test('deployment alignment: satellites start at the vehicle, keep their orbit, and match raw SGP4 from the element epoch', async () => {
+  const { ascentModel, ephemeris, alignToVehicle, rawSatelliteState } = await import('../src/index.js');
+  const net = Date.parse('2026-11-13T22:47:36Z'), deploy = net + 2101e3;
+  const { objects } = compileCatalog(supplementalForLaunches(['2026-256'], [], fixture.supplemental.records));
+  const model = ascentModel({ lat: 25.99677, lon: -97.15799, net, groupStates: objects.map(o => rawSatelliteState(o, net + 489e3)), seconds: 489, coastSeconds: 4771 });
+  const vehicle = ephemeris(model), a = model.altitudeKm + 6378.137, dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  for (const o of objects) {
+    const rawGap = dist(rawSatelliteState(o, deploy), vehicle.stateAt(deploy));
+    o.display = alignToVehicle(o, vehicle, deploy, { insertionSemiMajorAxisKm: a, insertionTime: model.insertionTime, propagate: rawSatelliteState });
+    assert.equal(o.display.mode, 'phase');
+    const gap = dist(satelliteState(o, deploy), vehicle.stateAt(deploy));
+    assert.ok(gap < 30 && gap < rawGap / 50, `aligned ${gap} km vs raw ${rawGap} km`);
+    const later = o.epoch + 60000;
+    assert.ok(dist(satelliteState(o, later), rawSatelliteState(o, later)) < 1e-9);
+    // Only the phase changes: the radius stays on the object's own orbit.
+    const mid = (deploy + o.epoch) / 2, rAligned = Math.hypot(...satelliteState(o, mid).slice(0, 3));
+    assert.ok(Math.abs(rAligned - a) < 40);
+  }
+  // GTO: the raised payload rides the vehicle, then is hidden until a day before its epoch.
+  const { launch: g, records, types } = fixture.gslv, gso = compileCatalog(records).objects;
+  const t0 = g.net + 1000e3, stage = gso.find(o => types[o.record.OBJECT_ID] === 'R/B'), sat = gso.find(o => types[o.record.OBJECT_ID] === 'PAY');
+  const gm = ascentModel({ lat: g.lat, lon: g.lon, net: g.net, groupStates: [rawSatelliteState(sat, t0)], insertionStates: [rawSatelliteState(stage, t0)] }), gv = ephemeris(gm);
+  const opts = { insertionSemiMajorAxisKm: (gm.perigeeKm + gm.apogeeKm) / 2 + 6378.137, insertionTime: gm.insertionTime, propagate: rawSatelliteState };
+  sat.display = alignToVehicle(sat, gv, null, opts); stage.display = alignToVehicle(stage, gv, gm.insertionTime, opts);
+  assert.equal(sat.display.mode, 'attached'); assert.equal(sat.display.deployTime, gm.insertionTime); assert.equal(stage.display.mode, 'phase');
+  assert.ok(dist(satelliteState(sat, gm.insertionTime + 3600e3), gv.stateAt(gm.insertionTime + 3600e3)) < 5);
+  assert.ok(dist(satelliteState(stage, gm.insertionTime + 3600e3), gv.stateAt(gm.insertionTime + 3600e3)) < 50);
+  assert.equal(satelliteState(sat, gv.end + 86400e3), null);
+  assert.ok(satelliteState(sat, sat.epoch));
+});

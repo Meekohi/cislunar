@@ -119,12 +119,20 @@ export function ascentProfile(s, { altitudeKnee = ASCENT.altitudeKnee, downrange
 // upper stage stays in the orbit it was injected into, so when present its elements give the
 // real insertion orbit (plane, perigee, apogee, perigee direction), e.g. a GTO.
 export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], ...options }) {
-  const { downrangeKmPerSecond, altitudeKnee, downrangeExponent, coastSeconds, stepSeconds } = { ...ASCENT, ...options };
+  const defined = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));
+  const { downrangeKmPerSecond, altitudeKnee, downrangeExponent, coastSeconds, stepSeconds } = { ...ASCENT, ...defined };
   const mu = 398600.4418, R = 6378.137;
   const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
   const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
   const unit = a => { const m = Math.hypot(...a); return a.map(x => x / m); };
-  const stages = insertionStates.filter(Boolean), payloads = groupStates.filter(Boolean);
+  const payloads = groupStates.filter(Boolean), sma = st => 1 / (2 / Math.hypot(st[0], st[1], st[2]) - dot(st.slice(3), st.slice(3)) / mu);
+  let stages = insertionStates.filter(Boolean);
+  // Several stages (e.g. Electron second stage + kick stage): the insertion orbit is the one with
+  // the lowest perigee, i.e. the stage that reached orbit; later stages raised or lowered theirs.
+  if (stages.length > 1) {
+    const perigee = st => { const hv = cross(st, st.slice(3)), a = sma(st), e = Math.sqrt(Math.max(0, 1 - dot(hv, hv) / (mu * a))); return a * (1 - e); };
+    stages = [stages.reduce((best, st) => perigee(st) < perigee(best) ? st : best)];
+  }
   const states = stages.length ? stages : payloads;
   if (!states.length) throw new Error('No group states to define an orbital plane');
   const source = stages.length ? 'rocket body' : 'payloads';
@@ -142,7 +150,7 @@ export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], 
     transferAssumed = true; rp = R + 200; ra = a * (1 + e); e = (ra - rp) / (ra + rp);
     if (Math.abs(dot(padNow, h)) > 1000) h = unit(cross(unit(padNow), unit(cross([0, 0, 1], padNow))));
   }
-  const elliptical = e > .05;
+  const elliptical = e > .01;
   // Insertion point: the real perigee direction when it lies 5-90 deg downrange of the pad,
   // otherwise the telemetry downrange rate times the insertion time.
   const pu = unit(padNow.map((x, i) => x - dot(padNow, h) * h[i])), pw = cross(h, pu);
@@ -152,7 +160,9 @@ export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], 
   const tIns = net + seconds * 1000, padAtInsertion = padPosition(lat, lon, tIns), crossPlaneKm = dot(padAtInsertion, h);
   const u = unit(padAtInsertion.map((x, i) => x - crossPlaneKm * h[i])), w = cross(h, u);
   const theta = usePerigee ? perigeeAngle : downrangeKmPerSecond * seconds / R;
-  const insertionDir = u.map((x, i) => Math.cos(theta) * x + Math.sin(theta) * w[i]);
+  // With a real perigee, insert exactly at its direction (in the plane), so the modeled ellipse
+  // has the same orientation as the rocket body's; otherwise measure downrange from the pad.
+  const insertionDir = usePerigee ? unit(evec.map((x, i) => x - dot(evec, h) * h[i])) : u.map((x, i) => Math.cos(theta) * x + Math.sin(theta) * w[i]);
   const insertionRadius = elliptical ? rp : a;
   const speed = Math.sqrt(mu * (2 / insertionRadius - 1 / (elliptical ? (rp + ra) / 2 : a)));
   const insertionState = [...insertionDir.map(x => x * insertionRadius), ...cross(h, insertionDir).map(x => x * speed)];
@@ -189,4 +199,58 @@ export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], 
   return { samples, insertionTime: tIns, altitudeKm: insertionRadius - R, perigeeKm: rp - R, apogeeKm: ra - R, eccentricity: e, crossPlaneKm,
     orbitSource: source, transferAssumed, insertionAtPerigee: usePerigee,
     assumptions: { seconds, downrangeKm: theta * R, coastSeconds: coast, calibration: ASCENT.calibration } };
+}
+
+// Display alignment for objects of the selected launch. Back-propagating elements from days
+// later loses the along-track phase near launch (thousands of km), so at deployment the
+// objects would appear far from the modeled vehicle. Two cases:
+//  - 'phase': the object's orbit matches the insertion orbit. Find the time shift tau0 that
+//    puts it nearest the vehicle at deployment, and use SGP4 at t + tau(t), with tau decaying
+//    linearly to zero at the element epoch. Only the phase is changed, never the orbit.
+//  - 'attached': the object's orbit differs (it raised itself, e.g. GTO -> GEO). It rides the
+//    vehicle (0.5 m/s separation drift) while the vehicle path lasts, then is hidden until one
+//    day before its element epoch, when its own elements become representative.
+// deployTime: a real deployment time, or null to deploy where the vehicle first reaches the
+// object's orbital radius after insertionTime (e.g. Electron's kick-stage circularisation at apogee).
+export function alignToVehicle(object, vehicle, deployTime, { insertionSemiMajorAxisKm, insertionTime, propagate }) {
+  const mu = 398600.4418, period = object.period, epoch = object.epoch;
+  const a = Math.cbrt(mu * (period / 1000 / (2 * Math.PI)) ** 2);
+  const raised = Math.abs(a - insertionSemiMajorAxisKm) / insertionSemiMajorAxisKm > .2;
+  if (deployTime === null && raised) deployTime = insertionTime;
+  if (deployTime === null) {
+    // First time the vehicle's radius is within 5 km of its closest match to the object's orbit
+    // (on a circular insertion orbit that is insertion itself).
+    const gap = [];
+    for (let t = insertionTime; t <= vehicle.end; t += 10000) { const v = vehicle.stateAt(t); gap.push([t, Math.abs(Math.hypot(v[0], v[1], v[2]) - a)]); }
+    const best = Math.min(...gap.map(g => g[1]));
+    deployTime = gap.find(g => g[1] <= best + 5)?.[0] ?? insertionTime;
+  }
+  const target = vehicle.stateAt(Math.min(Math.max(deployTime, vehicle.start), vehicle.end));
+  const distance = s => Math.hypot(s[0] - target[0], s[1] - target[1], s[2] - target[2]);
+  if (raised || !(epoch > deployTime)) {
+    if (!(epoch > deployTime)) return null;
+    return { mode: 'attached', deployTime, attachedUntil: vehicle.end, hiddenUntil: epoch - 86400000, vehicle };
+  }
+  let best = { tau: 0, km: Infinity };
+  for (let k = -180; k <= 180; k++) {
+    const tau = k / 360 * period, s = propagate(object, deployTime + tau);
+    if (s && distance(s) < best.km) best = { tau, km: distance(s) };
+  }
+  for (let step = period / 720; step > 50; step /= 2) for (const tau of [best.tau - step, best.tau + step]) {
+    const s = propagate(object, deployTime + tau); if (s && distance(s) < best.km) best = { tau, km: distance(s) };
+  }
+  return { mode: 'phase', deployTime, epoch, tau0: best.tau, residualKm: best.km };
+}
+// State of an aligned object at time, using propagate(object, t) for raw SGP4 states.
+export function alignedState(display, object, time, propagate) {
+  if (display.mode === 'attached') {
+    if (time <= display.attachedUntil) {
+      const s = display.vehicle.stateAt(Math.max(time, display.vehicle.start)), v = Math.hypot(s[3], s[4], s[5]), drift = .0005 * Math.max(0, time - display.deployTime) / 1000;
+      return [s[0] + s[3] / v * drift, s[1] + s[4] / v * drift, s[2] + s[5] / v * drift, s[3], s[4], s[5]];
+    }
+    return time < display.hiddenUntil ? null : propagate(object, time);
+  }
+  if (time >= display.epoch) return propagate(object, time);
+  const f = Math.max(0, Math.min(1, (time - display.deployTime) / (display.epoch - display.deployTime)));
+  return propagate(object, time + display.tau0 * (1 - f));
 }

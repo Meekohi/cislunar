@@ -42,7 +42,7 @@ test('launch selection jumps to T−5 min, hides objects before liftoff and high
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().ascent?.altitudeKm)).toBeGreaterThan(100);
   await page.locator('#epoch').fill(new Date(target.net + 240000).toISOString().slice(0, 19)); await page.locator('#jump').click();
   await page.waitForFunction(() => catalogDiagnostics().batchMs > 0);
-  await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.find(t => t?.includes('modeled')) ?? '')).toMatch(/modeled · \d+ km/);
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.find(t => t?.includes('modeled')) ?? '')).toMatch(/modeled\n[\d,]+ km · \d+\.\d\d km\/s/);
   expect(await page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(0);
   await page.screenshot({ path: 'test-results/launch-ascent.png' });
   // After liftoff the selected launch's pad is gone.
@@ -55,11 +55,18 @@ test('launch selection jumps to T−5 min, hides objects before liftoff and high
     await page.waitForFunction(() => catalogDiagnostics().batchMs > 0);
     expect(await page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(0);
     await expect(page.locator('#launch-detail')).toContainText('real deployment time');
+    // Just after deployment every satellite is with the modeled vehicle, not thousands of km away.
+    await page.locator('#epoch').fill(new Date(target.net + (deploy + 60) * 1000).toISOString().slice(0, 19)); await page.locator('#jump').click();
+    await page.waitForFunction(() => catalogDiagnostics().batchMs > 0);
+    await expect.poll(() => page.evaluate(() => catalogDiagnostics().launchToVehicleKm?.n ?? 0)).toBeGreaterThan(0);
+    expect((await page.evaluate(() => catalogDiagnostics().launchToVehicleKm)).max).toBeLessThan(100);
   }
   await page.locator('#epoch').fill(new Date(target.net + 3600000).toISOString().slice(0, 19)); await page.locator('#jump').click();
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(before.launchMembers);
   await page.locator('[data-launch-pin]').click(); await expect(page.locator('#pinned .pin')).not.toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.filter(t => /STARLINK|·.*\d+ km/.test(t ?? '')).length)).toBeGreaterThan(0);
+  // Satellites are labelled with names only; altitude/speed is for rockets.
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.filter(t => /STARLINK/.test(t)).length)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => catalogDiagnostics().trackLabels.filter(t => /STARLINK/.test(t) && /km\/s/.test(t)).length)).toBe(0);
   // Markers behind Earth/Moon stay labelled, with a faded marker and a 'behind' label.
   await page.waitForTimeout(500);
   const markers = await page.evaluate(() => catalogMarkerDiagnostics());
@@ -140,8 +147,9 @@ test('a GTO launch replays with the rocket body defining a transfer-orbit ascent
   const a = await page.evaluate(() => catalogDiagnostics().ascent);
   expect(a.perigeeKm).toBeLessThan(400); expect(a.apogeeKm).toBeGreaterThan(30000);
   await expect(page.locator('#launch-detail')).toContainText('transfer orbit');
+  // The real rocket body is pinned as a rocket and carries on from insertion with altitude/speed.
   await page.locator('#epoch').fill(new Date(a.insertionTime + 3 * 3600000).toISOString().slice(0, 19)); await page.locator('#jump').click();
-  await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.find(t => t.includes('modeled')) ?? '')).toMatch(/modeled · [\d,]+ km/);
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.find(t => /R\/B/.test(t)) ?? '')).toMatch(/R\/B\n[\d,]+ km · \d+\.\d\d km\/s/);
   await page.getByRole('button', { name: 'GEO', exact: true }).click();
   await page.screenshot({ path: 'test-results/launch-gto.png' });
   expect(errors).toEqual([]);

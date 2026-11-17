@@ -38,7 +38,7 @@ let scene,worker,snapshot,ephemerides,moon,sun,lro,missionData,objects=[],indexB
 let pair=null,nextPair=null,batchPending=false,batchRequest=0,pathsRequest=0,pathsPending=false,lastPaths=-Infinity,pathRefreshAfter=horizon*.2;
 let custom=null,customSeries=null,lastUI=0,frameCount=0,fps=0,previousFrame=performance.now();
 const missions=new Map();
-let launchData=null,launches=[],launchIndex=new Map(),objectsByPrefix=new Map(),recordSource=new Map(),allRecords=[],selectedLaunch=null,launchListMode='recent',launchListKey='',scheduleTimer=null,ascent=null,ascentSeries=null,ascentRequest=0,eventsOpen=false;
+let launchData=null,launches=[],launchIndex=new Map(),objectsByPrefix=new Map(),recordSource=new Map(),allRecords=[],selectedLaunch=null,launchListMode='recent',launchListKey='',scheduleTimer=null,ascent=null,ascentSeries=null,ascentRequest=0,eventsOpen=false,deployments={};
 const pins=new Set(),groups=new Set(['LEO','MEO','GEO','HEO']);
 function message(text){$('message').textContent=text;}
 function span(){return Math.min(120,Math.max(10,speed*.7))*1000;}
@@ -132,6 +132,8 @@ function launchPlan(launch){
   return {events,insertion,deployStart,deployEnd,coastSeconds:Math.max(600,deployEnd+600-insertion)};
 }
 const clock=seconds=>{const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,s=Math.round(seconds%60);return `T+${h?`${h}:`:''}${String(m).padStart(h?2:1,'0')}:${String(s).padStart(2,'0')}`;};
+// Rockets (catalogued rocket bodies) get altitude/speed labels; satellites show just their names.
+function isRocket(id){const o=objects[indexById.get(id)];return launchData?.satcat?.[o?.record?.OBJECT_ID]?.type==='R/B'||/ R\/B$/.test(o?.name??'');}
 function launchObjects(launch){return launch?.designator?objectsByPrefix.get(launch.designator)??[]:[];}
 function selectLaunch(id,{jump=false}={}){
   const launch=launches.find(l=>l.id===id)??null;
@@ -141,7 +143,9 @@ function selectLaunch(id,{jump=false}={}){
   if(selectedLaunch&&launchObjects(selectedLaunch).length){
     const plan=launchPlan(selectedLaunch),stageIds=launchObjects(selectedLaunch).filter(i=>launchData?.satcat?.[objects[i].record?.OBJECT_ID]?.type==='R/B').map(i=>objects[i].id);
     worker.postMessage({type:'ascent',request:ascentRequest,designator:selectedLaunch.designator,net:selectedLaunch.net,lat:selectedLaunch.pad.lat,lon:selectedLaunch.pad.lon,
-      seconds:plan.events.insertion??undefined,coastSeconds:plan.events.deployEnd!==null?plan.coastSeconds:undefined,stageIds,payloadLaunchFromModel:plan.events.deployStart===null});
+      seconds:plan.events.insertion??undefined,coastSeconds:plan.events.deployEnd!==null?plan.coastSeconds:undefined,stageIds,deployTime:plan.events.deployStart!==null?selectedLaunch.net+plan.events.deployStart*1000:null});
+    // Rocket bodies are shown as labelled rockets alongside the modeled vehicle.
+    for(const id of stageIds)if(pins.size<8)pins.add(id);renderPins();renderResults();invalidatePaths();
   }
   if(selectedLaunch&&jump){
     const target=selectedLaunch.net-5*60000;
@@ -181,7 +185,7 @@ function ascentNote(launch,members,earliest){
   const when=real?'real SECO time from Launch Library':a.insertionAtPerigee?'estimated from the rocket body\'s perigee, '+km(a.assumptions.downrangeKm)+' km downrange, at the telemetry downrange rate':'median of 27 Falcon ascents; no timeline for this launch';
   const raised=members.filter(i=>launchData?.satcat?.[objects[i].record?.OBJECT_ID]?.type==='PAY'&&objects[i].group!=='LEO').length&&a.eccentricity>.05;
   return `<p class="hint"><b>Modeled vehicle path</b> (yellow): ${orbit} ${source}. Insertion at ${clock(insertion)} (${when}); climb shape calibrated to Falcon webcast telemetry. No public ascent trajectory exists.
-    Satellites appear at ${plan.events.deployStart!==null?`the real deployment time, ${clock(plan.deployStart)}`:`insertion, ${clock(insertion)}`}, back-propagated from elements ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so their position near launch is uncertain.${raised?' <b>The payload\'s elements describe its orbit after its own raising maneuvers;</b> until then it travelled with the rocket body on the transfer orbit.':''}</p>`;
+    Satellites deploy ${plan.events.deployStart!==null?`at the real deployment time, ${clock(plan.deployStart)}`:'where the vehicle reaches their orbit'} and start at the vehicle. Their elements are from ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so only their position along the orbit is shifted to meet the vehicle, and that shift shrinks to zero at their element epoch. They drift from the vehicle to their tracked positions.${raised?' <b>The payload has since raised its own orbit:</b> it rides with the stage on the transfer orbit, then is hidden during orbit raising (no public elements) until a day before its element epoch.':''}</p>`;
 }
 function launchEventsHTML(launch){
   const keep=/^(Max-Q|MECO|Stage 2 Separation|SECO|SES|Fairing|Starlink Deployment|Payload|Dragon Separation|Kick Stage|Orbital Insertion|Stage 1 Landing$|Starship Landing$|Starship Catch)/;
@@ -281,14 +285,17 @@ async function init(){
     } else if(data.type==='paths'){
       pathsPending=false;if(data.request!==pathsRequest){requestPaths();return;}
       pathRefreshAfter=Math.min(horizon*.2,...data.paths.map(path=>path.refreshAfter));
-      for(const path of data.paths)if(pins.has(path.id))scene.setTrack(path.id,objects[indexById.get(path.id)].name,path.samples,undefined,{altitude:true});
+      for(const path of data.paths)if(pins.has(path.id))scene.setTrack(path.id,objects[indexById.get(path.id)].name,path.samples,undefined,{altitude:isRocket(path.id)});
       $('path-note').textContent=(data.paths.some(p=>p.limited)||horizon>DAY)?'Paths are clipped to source coverage; short-period paths use a shorter window to preserve detail.':'';
     } else if(data.type==='ascent'){
       if(data.request!==ascentRequest)return;ascent=data.model;ascentSeries=ephemeris(ascent);
-      if(data.relaunched){for(const i of launchObjects(selectedLaunch))objects[i].launch=ascent.insertionTime;seek(time);}
-      scene.setTrack('ascent',`${selectedLaunch?.rocket??'Vehicle'} · modeled`,ascent.samples.map(r=>[r[0],r.slice(1)]),'#ffd37a',{altitude:true});launchListKey='';renderLaunches();
+      deployments=data.deployments;for(const i of launchObjects(selectedLaunch))if(deployments[objects[i].id])objects[i].launch=deployments[objects[i].id].time;
+      // With catalogued rocket bodies, the real stages carry on from insertion; draw the model only up to it.
+      const shown=ascent.orbitSource==='rocket body'?ascent.samples.filter(r=>r[0]<=ascent.insertionTime):ascent.samples;
+      ascentSeries=ephemeris({samples:shown});
+      scene.setTrack('ascent',`${selectedLaunch?.rocket??'Vehicle'} · modeled`,shown.map(r=>[r[0],r.slice(1)]),'#ffd37a',{altitude:true});launchListKey='';renderLaunches();seek(time);
     } else if(data.type==='custom'){
-      custom=data.orbit;customSeries=ephemeris(custom);scene.setTrack('custom','Test spacecraft',custom.samples.map(r=>[r[0],r.slice(1)]),'#ffb787',{altitude:true});
+      custom=data.orbit;customSeries=ephemeris(custom);scene.setTrack('custom','Test spacecraft',custom.samples.map(r=>[r[0],r.slice(1)]),'#ffb787');
       $('add-custom').disabled=false;$('remove-custom').hidden=false;updateUI();message(`Test spacecraft propagated in ${data.ms.toFixed(0)} ms.`);
     } else if(data.type==='error'){
       if(data.operation==='batch'&&data.request===batchRequest){batchPending=false;setPlaying(false);}
@@ -366,7 +373,7 @@ async function init(){
   window.catalogMarkerDiagnostics=()=>{const rect=scene.renderer.domElement.getBoundingClientRect();return [...scene.pads.values(),...scene.tracks.values()].filter(m=>m.marker.visible).map(m=>{
     const world=m.marker.getWorldPosition(new scene.earth.position.constructor()),p=world.clone().project(scene.camera);
     return {x:rect.left+(p.x+1)*rect.width/2,y:rect.top+(1-p.y)*rect.height/2,front:!scene.occluded(world)&&Math.abs(p.x)<1&&Math.abs(p.y)<1,behind:scene.occluded(world),opacity:m.marker.material.opacity,label:{hidden:m.label.el.hidden,behind:m.label.el.classList.contains('behind'),text:m.label.el.textContent},color:'#'+m.marker.material.color.getHexString()};});};
-  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,ascent:ascent?{start:ascentSeries.start,end:ascentSeries.end,altitudeKm:ascent.altitudeKm,crossPlaneKm:ascent.crossPlaneKm,perigeeKm:ascent.perigeeKm,apogeeKm:ascent.apogeeKm,orbitSource:ascent.orbitSource,insertionTime:ascent.insertionTime}:null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackLabels:[...scene.tracks.values()].map(t=>t.label.el.textContent),trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
+  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,ascent:ascent?{start:ascentSeries.start,end:ascentSeries.end,altitudeKm:ascent.altitudeKm,crossPlaneKm:ascent.crossPlaneKm,perigeeKm:ascent.perigeeKm,apogeeKm:ascent.apogeeKm,orbitSource:ascent.orbitSource,insertionTime:ascent.insertionTime}:null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,launchToVehicleKm:(()=>{if(!selectedLaunch||!ascent||!pair)return null;const v=ascentSeries&&time>=ascentSeries.start&&time<=ascentSeries.end?ascentSeries.stateAt(time):null;if(!v)return null;const d=launchObjects(selectedLaunch).map(i=>scene.state(i,time)).filter(Boolean).map(s=>Math.hypot(s[0]-v[0],s[1]-v[1],s[2]-v[2]));return d.length?{min:Math.min(...d),max:Math.max(...d),n:d.length}:null;})(),highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackLabels:[...scene.tracks.values()].map(t=>t.label.el.textContent),trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
   requestAnimationFrame(tick);
 }
 init().catch(error=>{$('loading').textContent=`Unable to start: ${error.message}`;message(error.message);});

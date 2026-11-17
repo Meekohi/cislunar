@@ -14,3 +14,4 @@
 /* Path window: same toolbar row as the camera buttons, set apart by a divider. */.toolbar{height:auto;min-height:49px;flex-wrap:wrap;row-gap:6px}.path-group{display:flex;align-items:center;gap:7px;padding-left:12px;margin-left:4px;border-left:1px solid #2a3e4c}.path-label{font-size:10px;color:#7f98a8;white-space:nowrap}.camera-buttons button[aria-pressed=true]{background:#25493e;color:#aaf7d8;border-color:#3f7766}
 @media(max-width:800px){.path-group .camera-buttons{flex-wrap:wrap}}@media(max-width:560px){.path-group{padding-left:0;margin-left:0;border-left:0;padding-top:6px;border-top:1px solid #1d2f3b;width:100%}}@media(max-width:480px){.path-group .camera-buttons button{padding:6px 8px}}
 .scene-label.behind{opacity:.42}.scene-label.behind::after{content:' · behind';font-size:.85em}
+.scene-label.two-line{white-space:pre;line-height:1.35}

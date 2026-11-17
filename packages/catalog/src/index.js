@@ -2,8 +2,8 @@ import { json2satrec, sgp4 } from 'satellite.js';
 import { MakeTime, e_tilt, Rotation_EQD_EQJ } from 'astronomy-engine';
 import { createPointMassModel, GM, propagate } from '@cislunar/dynamics';
 export { unwrapSSC, parseSSCLocations, positionEphemeris, coveredState, pathWindow } from './missions.js';
-export { designatorPrefix, normalizeLaunch, parseLaunchList, mergeLaunches, launchTimes, supplementalForLaunches, padPosition, ascentModel, ascentProfile, ASCENT, durationSeconds, launchEvents } from './launches.js';
-import { designatorPrefix } from './launches.js';
+export { designatorPrefix, normalizeLaunch, parseLaunchList, mergeLaunches, launchTimes, supplementalForLaunches, padPosition, ascentModel, ascentProfile, ASCENT, durationSeconds, launchEvents, alignToVehicle, alignedState } from './launches.js';
+import { designatorPrefix, alignedState } from './launches.js';
 
 export const DAY = 86_400_000;
 export const EARTH_RADIUS = 6378.1363;
@@ -70,6 +70,12 @@ export function frameAt(time) {
 }
 export function satelliteState(object, time, frame = frameAt(time)) {
   if (object.launch !== null && object.launch !== undefined && time < object.launch) return null;
+  // Launch-group objects aligned to a modeled vehicle (see alignToVehicle).
+  if (object.display) return alignedState(object.display, object, time, (o, t) => rawSatelliteState(o, t, t === time ? frame : frameAt(t)));
+  return rawSatelliteState(object, time, frame);
+}
+// SGP4 state without launch hiding or display alignment.
+export function rawSatelliteState(object, time, frame = frameAt(time)) {
   const result = sgp4(object.satrec, (time - object.epoch) / 60000);
   if (!result?.position || !result?.velocity || object.satrec.error) return null;
   const p = [result.position.x, result.position.y, result.position.z];

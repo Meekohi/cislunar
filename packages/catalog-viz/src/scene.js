@@ -240,7 +240,9 @@ export class CatalogScene {
       const state=states.get(id);track.line.visible=true;
       if(state){track.marker.position.fromArray(state).multiplyScalar(1/SCALE);track.marker.updateMatrixWorld();}
       track.marker.visible=!!state;if(state)behind(track.marker);
-      if(track.altitude){const text=state?`${track.name} · ${Math.round(Math.hypot(state[0],state[1],state[2])-6378.137).toLocaleString()} km`:track.name;if(track.label.el.textContent!==text)track.label.el.textContent=text;}
+      // Second line: altitude above a spherical Earth and inertial (Earth-centred J2000) speed.
+      if(track.altitude){const text=state?`${track.name}\n${Math.round(Math.hypot(state[0],state[1],state[2])-6378.137).toLocaleString()} km · ${Math.hypot(state[3],state[4],state[5]).toFixed(2)} km/s`:track.name;
+        if(track.label.el.textContent!==text){track.label.el.textContent=text;track.label.el.classList.toggle('two-line',!!state);}}
       track.material.uniforms.now.value=(time-track.origin)/1000;track.material.uniforms.horizon.value=horizon/1000;
     }
     this.renderer.render(this.scene,this.camera);
@@ -252,11 +254,12 @@ export class CatalogScene {
       // Objects behind Earth or the Moon keep their label, styled as 'behind'.
       el.classList.toggle('behind',object!==this.earth&&object!==this.moon&&this.occluded(world));
       let x=(p.x+1)*rect.width/2+9,y=(1-p.y)*rect.height/2-10;
-      const clash=()=>used.some(q=>Math.abs(q[0]-x)<130&&Math.abs(q[1]-y)<19);
-      for(let attempt=0;attempt<5&&clash();attempt++)y+=20;
+      // Labels can be one or two lines tall; reserve their measured height.
+      const height=el.offsetHeight||14,clash=()=>used.some(q=>Math.abs(q[0]-x)<130&&y<q[1]+q[2]+3&&q[1]<y+height+3);
+      for(let attempt=0;attempt<5&&clash();attempt++)y+=height+4;
       // A label with no free slot (e.g. a bunched satellite train) is hidden rather than overprinted.
       if(clash()){el.hidden=true;continue;}
-      used.push([x,y]);el.style.transform=`translate(${Math.min(rect.width-el.offsetWidth-5,Math.max(5,x))}px,${Math.min(rect.height-20,Math.max(5,y))}px)`;
+      used.push([x,y,height]);el.style.transform=`translate(${Math.min(rect.width-el.offsetWidth-5,Math.max(5,x))}px,${Math.min(rect.height-20,Math.max(5,y))}px)`;
     }
   }
 }
