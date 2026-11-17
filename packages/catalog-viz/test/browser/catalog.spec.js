@@ -10,7 +10,7 @@ async function start(page){
 }
 test('loads the real catalog, filters populations, searches and pins paths, exports source-bearing states',async({page})=>{
   const errors=await start(page);await page.locator('#play').click();
-  const diagnostics=await page.evaluate(()=>catalogDiagnostics());expect(diagnostics.count).toBeGreaterThan(1000);expect(diagnostics.pins).toContain('25544');
+  const diagnostics=await page.evaluate(()=>catalogDiagnostics());expect(diagnostics.count).toBeGreaterThan(1000);expect(diagnostics.horizon).toBe(86400000);await expect(page.locator('[data-horizon="86400"]')).toHaveAttribute('aria-pressed','true');expect(diagnostics.pins).toContain('25544');
   await page.locator('#search').fill('25544');await expect(page.locator('#results .result')).toHaveCount(1);
   await page.locator('#results input').uncheck();await expect(page.locator('#pinned')).not.toContainText('ISS (ZARYA)');
   await page.locator('#results input').check();await expect(page.locator('#pinned')).toContainText('ISS (ZARYA)');
@@ -29,7 +29,7 @@ test('continuous accelerated playback crosses batches, pauses, changes frames an
   await page.waitForTimeout(300);expect(await page.evaluate(()=>catalogDiagnostics().time)).toBe(paused);
   await page.locator('#rotating').click();await expect(page.locator('#rotating')).toHaveAttribute('aria-pressed','true');
   await page.getByRole('button',{name:'System',exact:true}).click();await page.locator('#xy').click();
-  await page.locator('#horizon').selectOption('21600');
+  await page.locator('[data-horizon="21600"]').click();await expect(page.locator('#horizon')).toHaveAttribute('data-value','21600');
   await page.locator('#epoch').fill('2099-01-01T00:00:00');await page.locator('#jump').click();await expect(page.locator('#message')).toContainText('Choose a UTC time');
   expect(await page.evaluate(()=>catalogDiagnostics().time)).toBe(paused);
   await page.locator('#snapshot').click();await expect(page.locator('#message')).toHaveText('');await page.waitForFunction(()=>catalogDiagnostics().batchMs>0);
@@ -64,7 +64,7 @@ test('an expired or partially refreshed cache starts at a covered epoch without 
 });
 test('interesting presets expose TESS, both ARTEMIS predictions and catalog formations with bounded paths',async({page})=>{
   const errors=await start(page);await page.locator('#play').click();
-  await page.locator('[data-preset=tess]').click();await expect(page.locator('#horizon')).toHaveValue('1209600');
+  await page.locator('[data-preset=tess]').click();await expect(page.locator('#horizon')).toHaveAttribute('data-value','1209600');await expect(page.locator('[data-horizon="1209600"]')).toHaveAttribute('aria-pressed','true');
   await page.waitForFunction(()=>catalogDiagnostics().trackSamples.tess?.count>1000);
   let state=await page.evaluate(()=>catalogDiagnostics());expect(state.missions).toEqual(['tess']);expect(state.pins).toHaveLength(0);
   expect(state.trackSamples.tess.end-state.trackSamples.tess.start).toBeGreaterThan(13*86400000);

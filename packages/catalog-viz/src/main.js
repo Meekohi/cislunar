@@ -18,7 +18,6 @@ document.querySelector('#app').innerHTML=`
       <div class="launch-tabs" role="group" aria-label="Launch list"><button data-launch-list="recent" aria-pressed="true">Recent</button><button data-launch-list="upcoming" aria-pressed="false">Upcoming</button></div><div id="launch-list" class="launch-list"></div>
       <label class="check"><input id="live-schedule" type="checkbox">Live schedule updates<span class="badge">LL2 · every 15 min</span></label><p id="schedule-status" class="hint"></p></section>
     <section><div class="section-title"><h2>Pinned paths</h2><span id="pin-count">0 / 8</span></div><p class="hint">Pin a satellite to show its path. Click a dot or search below.</p><div id="pinned"></div>
-      <label class="field">Path window each side <select id="horizon"><option value="600">10 minutes</option><option value="3600" selected>1 hour</option><option value="21600">6 hours</option><option value="86400">24 hours</option><option value="259200">3 days</option><option value="604800">7 days</option><option value="1209600">14 days</option></select></label>
       <p id="path-note" class="hint"></p><div class="legend"><span><i class="past"></i>Earlier prediction</span><span><i class="future"></i>Forecast</span></div></section>
     <section><label class="search-label" for="search">Find a satellite</label><input id="search" type="search" placeholder="Name or NORAD ID…" autocomplete="off"><p id="search-count" class="hint"></p><div id="results" class="results"></div></section>
     <section><h2>Mission trajectories & references</h2><div id="missions"></div><label class="check"><input id="lagrange" type="checkbox" checked>L1–L5 <span class="badge">approximate</span></label><label class="check"><input id="moon-orbit" type="checkbox" checked>Moon orbit reference</label></section>
@@ -27,6 +26,7 @@ document.querySelector('#app').innerHTML=`
     <button id="export" class="export">Export pinned states & sources ↓</button>
   </aside>
   <main><div class="toolbar"><div class="camera-buttons" role="group" aria-label="Camera"><button data-fit="earth">Earth</button><button data-fit="geo">GEO</button><button data-fit="moon">Moon</button><button data-fit="system">System</button><button id="xy">XY</button></div><span id="frame-caption">Earth-centered · J2000-like axes</span></div>
+    <div class="path-toolbar"><span class="path-label">Path window ±</span><div id="horizon" class="camera-buttons" role="group" aria-label="Path window each side" data-value="86400"><button data-horizon="600" aria-pressed="false">10m</button><button data-horizon="3600" aria-pressed="false">1h</button><button data-horizon="21600" aria-pressed="false">6h</button><button data-horizon="86400" aria-pressed="true">24h</button><button data-horizon="259200" aria-pressed="false">3d</button><button data-horizon="604800" aria-pressed="false">7d</button><button data-horizon="1209600" aria-pressed="false">14d</button></div></div>
     <div id="viewport"><div id="loading">Loading dated ephemerides and satellite elements…</div><div class="view-help">Drag body or orbital plane to rotate · right-drag to pan · scroll to zoom at cursor</div></div>
     <div id="timeline" class="timeline" title="Click to jump to a UTC time"><div class="timeline-track"></div><div id="timeline-ticks"></div><div id="timeline-cursor" class="timeline-cursor"></div></div>
     <div class="transport"><button id="play" class="primary" disabled>Pause</button><label>Rate<select id="rate"><option value="1">1× real time</option><option value="10">10×</option><option value="60">60×</option><option value="300">300×</option><option value="1000">1,000×</option></select></label><div class="clock"><strong id="clock">—</strong><span id="clock-status">Preparing propagation worker</span></div><button id="snapshot">Snapshot epoch</button><button id="now">Now</button></div>
@@ -35,7 +35,7 @@ document.querySelector('#app').innerHTML=`
   </main>`;
 
 mountAppNavigation('catalog');
-let scene,worker,snapshot,ephemerides,moon,sun,lro,missionData,objects=[],indexById,ready=false,playing=true,time=0,speed=1,horizon=3_600_000;
+let scene,worker,snapshot,ephemerides,moon,sun,lro,missionData,objects=[],indexById,ready=false,playing=true,time=0,speed=1,horizon=86_400_000;
 let pair=null,nextPair=null,batchPending=false,batchRequest=0,pathsRequest=0,pathsPending=false,lastPaths=-Infinity,pathRefreshAfter=horizon*.2;
 let custom=null,customSeries=null,lastUI=0,frameCount=0,fps=0,previousFrame=performance.now();
 const missions=new Map();
@@ -44,6 +44,10 @@ const pins=new Set(),groups=new Set(['LEO','MEO','GEO','HEO']);
 function message(text){$('message').textContent=text;}
 function span(){return Math.min(120,Math.max(10,speed*.7))*1000;}
 function requestBatch(at){batchPending=true;worker.postMessage({type:'batch',request:++batchRequest,time:at,span:Math.min(span(),moon.end-at)});}
+function setHorizon(seconds){
+  horizon=seconds*1000;$('horizon').dataset.value=String(seconds);
+  for(const button of $('horizon').querySelectorAll('[data-horizon]'))button.setAttribute('aria-pressed',String(Number(button.dataset.horizon)===seconds));
+}
 function requestPaths(){if(!ready||pathsPending)return;pathsPending=true;lastPaths=time;worker.postMessage({type:'paths',request:++pathsRequest,ids:[...pins],time,horizon});}
 function invalidatePaths(){lastPaths=-Infinity;pathsRequest++;requestPaths();}
 function setPlaying(value){playing=value;$('play').textContent=playing?'Pause':'Play';}
@@ -96,7 +100,7 @@ function showPreset(id){
   for(const pin of pins)scene.removeTrack(pin);pins.clear();
   for(const id of preset.satellites)if(indexById.has(id))pins.add(id);
   for(const id of missions.keys())setMissionEnabled(id,preset.missions.includes(id));
-  horizon=preset.horizon*1000;$('horizon').value=String(preset.horizon);
+  setHorizon(preset.horizon);
   renderPins();renderResults();invalidatePaths();invalidateMissionPaths();missionPath();scene.fit(preset.camera);
   $('path-note').textContent='Paths are clipped to source coverage; short-period paths use a shorter window to preserve detail.';
   const missing=preset.satellites.filter(id=>!indexById.has(id)).length+preset.missions.filter(id=>!missions.has(id)).length;
@@ -305,7 +309,7 @@ async function init(){
   $('live-schedule').onchange=()=>{clearInterval(scheduleTimer);scheduleTimer=null;if($('live-schedule').checked){pollSchedule();scheduleTimer=setInterval(pollSchedule,15*60000);}else $('schedule-status').textContent='';};
   $('play').onclick=()=>setPlaying(!playing);
   $('rate').onchange=()=>{speed=Number($('rate').value);};
-  $('horizon').onchange=()=>{horizon=Number($('horizon').value)*1000;invalidatePaths();invalidateMissionPaths();};
+  $('horizon').onclick=event=>{const button=event.target.closest('[data-horizon]');if(!button)return;setHorizon(Number(button.dataset.horizon));invalidatePaths();invalidateMissionPaths();};
   $('snapshot').onclick=()=>seek(Date.parse(snapshot.fetchedAt));$('now').onclick=()=>seek(Date.now());
   $('jump').onclick=()=>seek(Date.parse(`${$('epoch').value}Z`));
   $('search').oninput=renderResults;
