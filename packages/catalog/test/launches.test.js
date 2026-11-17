@@ -160,3 +160,44 @@ test('deployment alignment: satellites start at the vehicle, keep their orbit, a
   assert.ok(fastest < 11, `apparent speed ${fastest} km/s`);
   assert.ok(dist(satelliteState(sat, sat.epoch), rawSatelliteState(sat, sat.epoch)) < 1e-9);
 });
+
+test('deployment planner: every launch type deploys at the right time, stays continuous and hands over to its tracked orbit', async () => {
+  const { planLaunch, launchEvents, rawSatelliteState } = await import('../src/index.js');
+  const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]), results = {};
+  for (const { launch, records, types } of fixture.plans) {
+    const { objects } = compileCatalog(records), events = launchEvents(launch);
+    const plan = planLaunch({ launch, group: objects.map(o => ({ object: o, type: types[o.record.OBJECT_ID] === 'R/B' ? 'R/B' : 'PAY' })), propagate: rawSatelliteState, events,
+      coastSeconds: events.deployEnd !== null ? Math.max(600, events.deployEnd + 600 - (events.insertion ?? 535)) : undefined });
+    results[launch.designator] = { plan, objects, types };
+    for (const o of objects) {
+      const p = plan.plans.get(o.id); if (!p.deployTime) continue;
+      let previous = null, fastest = 0;
+      for (let t = p.deployTime; t <= o.epoch + 86400e3; t += 120e3) {
+        const st = satelliteState(o, t); assert.ok(st, `${launch.designator} ${o.name}: no state at ${new Date(t).toISOString()}`);
+        if (previous) fastest = Math.max(fastest, dist(st, previous) / 120); previous = st;
+      }
+      assert.ok(fastest < 11.5, `${o.name}: apparent speed ${fastest} km/s`);
+      assert.ok(dist(satelliteState(o, o.epoch), rawSatelliteState(o, o.epoch)) < 1e-6, `${o.name} differs from its tracked orbit at epoch`);
+      if (!p.note && p.deployTime <= plan.vehicle.end) assert.ok(dist(satelliteState(o, p.deployTime), plan.vehicle.stateAt(p.deployTime)) < 60, `${o.name} far from the vehicle at deployment`);
+    }
+  }
+  const byType = (des, type) => results[des].objects.filter(o => (results[des].types[o.record.OBJECT_ID] === 'R/B') === (type === 'R/B')).map(o => results[des].plan.plans.get(o.id));
+  // GLONASS via Fregat: parking orbit, transfer coast, circularisation ~3 h after launch, then deployment.
+  const glonass = results['2026-252'], gl = glonass.plan;
+  assert.equal(gl.model.highCircular, true); assert.ok(byType('2026-252', 'PAY').every(p => p.mode === 'phase' && Math.abs(p.deployTime - gl.model.circularisationTime) < 1));
+  assert.ok((gl.model.circularisationTime - fixture.plans[0].launch.net) / 3600e3 > 2 && (gl.model.circularisationTime - fixture.plans[0].launch.net) / 3600e3 < 4);
+  assert.ok(byType('2026-252', 'R/B').every(p => p.mode === 'stage'));
+  // Soyuz/Fregat SSO rideshare: the payload in the second orbit is taken there by the stage within hours.
+  const soyuz = byType('2026-257', 'PAY');
+  assert.ok(soyuz.filter(p => p.mode === 'raised').length >= 1 && soyuz.filter(p => p.mode === 'raised').every(p => p.raise.performer === 'stage' && p.raiseEnd - p.deployTime < 4 * 3600e3));
+  // Electron: payload separates at the second stage's apogee (~50 min), stages follow then dispose.
+  const electron = byType('2026-258', 'PAY')[0], net258 = fixture.plans[2].launch.net;
+  assert.ok((electron.deployTime - net258) / 60e3 > 40 && (electron.deployTime - net258) / 60e3 < 60, `Electron deploy at T+${(electron.deployTime - net258) / 60e3} min`);
+  // Falcon 9 Starlink: released ~280 km (research), satellites raise themselves starting 2 days later.
+  const starlink = byType('2026-246', 'PAY').filter(p => p.mode === 'raised');
+  assert.ok(starlink.length >= 3 && starlink.every(p => p.raise.performer === 'satellite' && Math.abs(p.raiseStart - p.deployTime - 2 * 86400e3) < 1));
+  assert.equal(results['2026-246'].plan.research.id, 'falcon9-starlink');
+  // Qianfan: released at the stage apsis below the payloads; payloads that are higher raise themselves.
+  assert.equal(results['2026-248'].plan.research.id, 'qianfan');
+  assert.ok(byType('2026-248', 'PAY').some(p => p.mode === 'raised' && p.raise.performer === 'satellite'));
+});

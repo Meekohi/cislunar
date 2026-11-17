@@ -1,4 +1,4 @@
-import { compileCatalog, catalogFrame, satelliteState, rawSatelliteState, ephemeris, numericalOrbit, pathWindow, ascentModel, alignToVehicle, ASCENT } from '@cislunar/catalog';
+import { compileCatalog, catalogFrame, satelliteState, rawSatelliteState, ephemeris, numericalOrbit, pathWindow, ascentModel, alignToVehicle, planLaunch, ASCENT } from '@cislunar/catalog';
 
 let objects = [], byId, moon, sun;
 self.onmessage = async ({ data }) => {
@@ -27,19 +27,14 @@ self.onmessage = async ({ data }) => {
       });
       self.postMessage({ type: 'paths', request: data.request, time: data.time, horizon: data.horizon, paths });
     } else if (data.type === 'ascent') {
-      const { designator, net, lat, lon, seconds, coastSeconds = ASCENT.coastSeconds, stageIds = [], deployTime = null } = data;
-      // Plane/orbit sampled near insertion (the model refines the insertion time itself).
-      const sampleAt = net + (seconds ?? ASCENT.seconds) * 1000, group = objects.filter(o => o.designator === designator);
-      const stateAt = o => rawSatelliteState(o, sampleAt), stages = new Set(stageIds);
-      const model = ascentModel({ lat, lon, net, groupStates: group.filter(o => !stages.has(o.id)).map(stateAt), insertionStates: group.filter(o => stages.has(o.id)).map(stateAt), seconds, coastSeconds });
-      // Align each object to the modeled vehicle at its deployment (stages: insertion; payloads: the
-      // real deployment time, else where the vehicle reaches their orbit) and show it from then on.
-      const vehicle = ephemeris(model), aIns = (model.perigeeKm + model.apogeeKm) / 2 + 6378.137, deployments = {};
-      for (const o of group) {
-        o.display = alignToVehicle(o, vehicle, stages.has(o.id) ? model.insertionTime : deployTime, { insertionSemiMajorAxisKm: aIns, insertionTime: model.insertionTime, propagate: rawSatelliteState }) ?? undefined;
-        if (o.display) { o.launch = o.display.deployTime; deployments[o.id] = { time: o.display.deployTime, mode: o.display.mode, residualKm: o.display.residualKm ?? 0, raiseStart: o.display.raiseStart, raiseEnd: o.display.raiseEnd }; }
-      }
-      self.postMessage({ type: 'ascent', request: data.request, designator, model, deployments });
+      // Full deployment plan: release orbit, modeled vehicle, per-object alignment / raising / handover.
+      const { designator, stageIds = [], launch, events, coastSeconds } = data, stages = new Set(stageIds);
+      const group = objects.filter(o => o.designator === designator).map(object => ({ object, type: stages.has(object.id) ? 'R/B' : 'PAY' }));
+      const plan = planLaunch({ launch, group, propagate: rawSatelliteState, events, coastSeconds });
+      const deployments = Object.fromEntries([...plan.plans].map(([id, p]) => [id, { time: p.deployTime, mode: p.mode, residualKm: p.residualKm ?? 0, raiseStart: p.raiseStart, raiseEnd: p.raiseEnd,
+        followUntil: p.followUntil, performer: p.raise?.performer ?? null, profile: p.raise?.profile ?? null, note: p.note }]));
+      const research = plan.research ? { id: plan.research.id, note: plan.research.note, sources: plan.research.sources } : null;
+      self.postMessage({ type: 'ascent', request: data.request, designator, model: plan.model, deployments, release: plan.release, research });
     } else if (data.type === 'custom') {
       const orbit = numericalOrbit({ ...data.settings, moon, sun });
       self.postMessage({ type: 'custom', orbit, ms: performance.now() - started });

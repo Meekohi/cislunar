@@ -38,7 +38,7 @@ let scene,worker,snapshot,ephemerides,moon,sun,lro,missionData,objects=[],indexB
 let pair=null,nextPair=null,batchPending=false,batchRequest=0,pathsRequest=0,pathsPending=false,lastPaths=-Infinity,pathRefreshAfter=horizon*.2;
 let custom=null,customSeries=null,lastUI=0,frameCount=0,fps=0,previousFrame=performance.now();
 const missions=new Map();
-let launchData=null,launches=[],launchIndex=new Map(),objectsByPrefix=new Map(),recordSource=new Map(),allRecords=[],selectedLaunch=null,launchListMode='recent',launchListKey='',scheduleTimer=null,ascent=null,ascentSeries=null,ascentRequest=0,eventsOpen=false,deployments={};
+let launchData=null,launches=[],launchIndex=new Map(),objectsByPrefix=new Map(),recordSource=new Map(),allRecords=[],selectedLaunch=null,launchListMode='recent',launchListKey='',scheduleTimer=null,ascent=null,ascentSeries=null,ascentRequest=0,eventsOpen=false,deployments={},releaseInfo=null;
 const pins=new Set(),groups=new Set(['LEO','MEO','GEO','HEO']);
 function message(text){$('message').textContent=text;}
 function span(){return Math.min(120,Math.max(10,speed*.7))*1000;}
@@ -139,11 +139,11 @@ function selectLaunch(id,{jump=false}={}){
   const launch=launches.find(l=>l.id===id)??null;
   selectedLaunch=launch&&selectedLaunch?.id===launch.id&&!jump?null:launch;
   scene.highlightLaunch(selectedLaunch?.designator&&launchIndex.has(selectedLaunch.designator)?launchIndex.get(selectedLaunch.designator):-1);
-  ascentRequest++;ascent=ascentSeries=null;scene.removeTrack('ascent');
+  ascentRequest++;ascent=ascentSeries=null;deployments={};releaseInfo=null;scene.removeTrack('ascent');
   if(selectedLaunch&&launchObjects(selectedLaunch).length){
     const plan=launchPlan(selectedLaunch),stageIds=launchObjects(selectedLaunch).filter(i=>launchData?.satcat?.[objects[i].record?.OBJECT_ID]?.type==='R/B').map(i=>objects[i].id);
-    worker.postMessage({type:'ascent',request:ascentRequest,designator:selectedLaunch.designator,net:selectedLaunch.net,lat:selectedLaunch.pad.lat,lon:selectedLaunch.pad.lon,
-      seconds:plan.events.insertion??undefined,coastSeconds:plan.events.deployEnd!==null?plan.coastSeconds:undefined,stageIds,deployTime:plan.events.deployStart!==null?selectedLaunch.net+plan.events.deployStart*1000:null});
+    worker.postMessage({type:'ascent',request:ascentRequest,designator:selectedLaunch.designator,launch:selectedLaunch,events:plan.events,
+      coastSeconds:plan.events.deployEnd!==null?plan.coastSeconds:undefined,stageIds});
     // Rocket bodies are shown as labelled rockets alongside the modeled vehicle.
     for(const id of stageIds)if(pins.size<8)pins.add(id);renderPins();renderResults();invalidatePaths();
   }
@@ -188,10 +188,22 @@ function ascentNote(launch,members,earliest){
     Pinned satellites are <b style="color:${LAUNCH_MODE_COLOR}">violet</b> while their position comes from this launch model and turn green once back in sync with their tracked orbit.
     Satellites deploy ${plan.events.deployStart!==null?`at the real deployment time, ${clock(plan.deployStart)}`:'where the vehicle reaches their orbit'} and start at the vehicle. Their elements are from ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so only their position along the orbit is shifted to meet the vehicle, and that shift shrinks to zero at their element epoch. They drift from the vehicle to their tracked positions.${raisedNote()}</p>`;
 }
+// Deployment summary: release orbit, researched schedule (with sources), and what each object does.
 function raisedNote(){
-  const d=Object.values(deployments).find(x=>x.mode==='raised');if(!d)return '';
-  const day=t=>new Date(t).toISOString().slice(0,16).replace('T',' ');
-  return ` <b>The payload later raised its own orbit.</b> It separates from the stage, coasts to its first apogee (${day(d.raiseStart)} UTC), and is then <b>modeled</b> climbing smoothly to its tracked orbit by ${day(d.raiseEnd)} UTC (an assumed ${Math.round((d.raiseEnd-d.raiseStart)/DAY)}-day raising; real burn times are not public). From there its tracked orbit takes over (handover gap ${Math.round(d.residualKm)} km).`;
+  if(!releaseInfo)return '';
+  const {release,research}=releaseInfo,ds=Object.entries(deployments),km=x=>Math.round(x).toLocaleString(),day=t=>new Date(t).toISOString().slice(0,16).replace('T',' ');
+  const pay=ds.filter(([id])=>!isRocket(id)),raised=pay.filter(([,d])=>d.mode==='raised'),delivered=pay.filter(([,d])=>d.note),sync=pay.filter(([,d])=>d.mode==='phase'&&!d.note),stage=ds.filter(([,d])=>d.mode==='stage');
+  const range=list=>{const s=Math.min(...list.map(([,d])=>d.raiseStart)),e=Math.max(...list.map(([,d])=>d.raiseEnd));return `${day(s)} → ${day(e)} UTC`;};
+  const bySat=raised.filter(([,d])=>d.performer==='satellite'),byStage=raised.filter(([,d])=>d.performer==='stage');
+  const parts=[];
+  if(release)parts.push(`Release orbit ${km(release.kind==='apogee-deploy'?release.releaseAltitudeKm??release.apogeeKm:release.perigeeKm)}${release.kind==='circular'&&Math.abs(release.apogeeKm-release.perigeeKm)>5?` × ${km(release.apogeeKm)}`:''} km (${release.source}).`);
+  if(sync.length)parts.push(`${sync.length} payload${sync.length>1?'s':''} already in sync with the release orbit (only their position along it is adjusted).`);
+  if(delivered.length)parts.push(`${delivered.length} delivered by the upper stage to their own orbit before separation.`);
+  if(bySat.length)parts.push(`<b>${bySat.length} raised their own orbit</b>, modeled ${bySat[0][1].profile==='linear'?'as a steady climb':'as a smooth apogee-burn campaign'} ${range(bySat)}, then handed over to their tracked orbits.`);
+  if(byStage.length)parts.push(`${byStage.length} taken to a different orbit by the stage, ${range(byStage)} (modeled).`);
+  if(stage.length)parts.push(`${stage.length} rocket bod${stage.length>1?'ies':'y'} follow the vehicle, then make a modeled disposal burn into their tracked orbit.`);
+  const src=research?.sources?.length?` Sources: ${research.sources.map((u,i)=>`<a href="${escape(u)}" target="_blank" rel="noreferrer">${i+1}</a>`).join(', ')}.`:'';
+  return ` ${parts.join(' ')}${research?` <i>${escape(research.note)}</i>${src}`:' No constellation-specific schedule is published for this launch.'}`;
 }
 // A deployed satellite is in launch mode until its display is back in sync with its tracked orbit:
 // handover for a modeled orbit raising, otherwise its element epoch (when the phase shift reaches zero).
@@ -303,8 +315,9 @@ async function init(){
     } else if(data.type==='ascent'){
       if(data.request!==ascentRequest)return;ascent=data.model;ascentSeries=ephemeris(ascent);
       deployments=data.deployments;for(const i of launchObjects(selectedLaunch))if(deployments[objects[i].id])objects[i].launch=deployments[objects[i].id].time;
-      // Pin payloads with a modeled orbit raising so their climb to the final orbit is drawn.
-      for(const [id,d] of Object.entries(deployments))if(d.mode==='raised'&&pins.size<8)pins.add(id);renderPins();renderResults();invalidatePaths();
+      releaseInfo={release:data.release,research:data.research};
+      // Pin up to three payloads with a modeled orbit raising so a climb to the final orbit is drawn.
+      Object.entries(deployments).filter(([,d])=>d.mode==='raised').slice(0,3).forEach(([id])=>{if(pins.size<8)pins.add(id);});renderPins();renderResults();invalidatePaths();
       // With catalogued rocket bodies, the real stages carry on from insertion; draw the model only up to it.
       const shown=ascent.orbitSource==='rocket body'?ascent.samples.filter(r=>r[0]<=ascent.insertionTime):ascent.samples;
       ascentSeries=ephemeris({samples:shown});

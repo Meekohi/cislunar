@@ -156,7 +156,7 @@ test('a GTO launch replays with the rocket body defining a transfer-orbit ascent
   await page.getByRole('button', { name: 'GEO', exact: true }).click();
   await page.screenshot({ path: 'test-results/launch-gto.png' });
   // The raised payload never disappears: visible while climbing and after handover to its tracked orbit.
-  await expect(page.locator('#launch-detail')).toContainText('modeled climbing smoothly');
+  await expect(page.locator('#launch-detail')).toContainText('raised their own orbit');
   const payload = data.recentRecords.find(r => r.OBJECT_ID.startsWith(gto.designator) && data.satcat[r.OBJECT_ID]?.type === 'PAY');
   for (const [days, color] of [[1, '#c59bff'], [3, '#c59bff'], [7, null]]) {
     await page.locator('#epoch').fill(new Date(a.insertionTime + days * 86400000).toISOString().slice(0, 19)); await page.locator('#jump').click();

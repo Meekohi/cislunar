@@ -118,7 +118,10 @@ export function ascentProfile(s, { altitudeKnee = ASCENT.altitudeKnee, downrange
 // insertionStates: optional states of the launch's rocket bodies (R/B) at insertion. An
 // upper stage stays in the orbit it was injected into, so when present its elements give the
 // real insertion orbit (plane, perigee, apogee, perigee direction), e.g. a GTO.
-export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], ...options }) {
+// orbitOverride: { perigeeKm, apogeeKm } release orbit chosen by releaseOrbit() (plane still from the
+// states). A high circular target (> 2,000 km) is reached via a 200 km parking orbit, a transfer
+// coast and a circularisation burn at apogee (e.g. Fregat to GLONASS altitude).
+export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], orbitOverride = null, ...options }) {
   const defined = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));
   const { downrangeKmPerSecond, altitudeKnee, downrangeExponent, coastSeconds, stepSeconds } = { ...ASCENT, ...defined };
   const mu = 398600.4418, R = 6378.137;
@@ -150,7 +153,12 @@ export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], 
     transferAssumed = true; rp = R + 200; ra = a * (1 + e); e = (ra - rp) / (ra + rp);
     if (Math.abs(dot(padNow, h)) > 1000) h = unit(cross(unit(padNow), unit(cross([0, 0, 1], padNow))));
   }
-  const elliptical = e > .01;
+  if (orbitOverride) {
+    rp = R + orbitOverride.perigeeKm; ra = R + Math.max(orbitOverride.perigeeKm, orbitOverride.apogeeKm); e = (ra - rp) / (ra + rp); transferAssumed = false;
+    for (let i = 0; i < 3; i++) evec[i] = 0;
+  }
+  const highCircular = !!orbitOverride && e < .01 && rp - R > 2000, targetRadius = (rp + ra) / 2, parking = R + 200;
+  const elliptical = !highCircular && e > .01;
   // Insertion point: the real perigee direction when it lies 5-90 deg downrange of the pad,
   // otherwise the telemetry downrange rate times the insertion time.
   const pu = unit(padNow.map((x, i) => x - dot(padNow, h) * h[i])), pw = cross(h, pu);
@@ -163,8 +171,8 @@ export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], 
   // With a real perigee, insert exactly at its direction (in the plane), so the modeled ellipse
   // has the same orientation as the rocket body's; otherwise measure downrange from the pad.
   const insertionDir = usePerigee ? unit(evec.map((x, i) => x - dot(evec, h) * h[i])) : u.map((x, i) => Math.cos(theta) * x + Math.sin(theta) * w[i]);
-  const insertionRadius = elliptical ? rp : a;
-  const speed = Math.sqrt(mu * (2 / insertionRadius - 1 / (elliptical ? (rp + ra) / 2 : a)));
+  const insertionRadius = highCircular ? parking : elliptical ? rp : orbitOverride ? targetRadius : a;
+  const speed = highCircular ? Math.sqrt(mu * (2 / parking - 2 / (parking + targetRadius))) : Math.sqrt(mu * (2 / insertionRadius - 1 / (elliptical ? (rp + ra) / 2 : orbitOverride ? targetRadius : a)));
   const insertionState = [...insertionDir.map(x => x * insertionRadius), ...cross(h, insertionDir).map(x => x * speed)];
   const slerp = (p, q, f) => {
     const omega = Math.acos(Math.min(1, Math.max(-1, dot(p, q))));
@@ -177,8 +185,9 @@ export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], 
     return slerp(unit(pad), insertionDir, profile.downrange).map(v => v * r);
   };
   // Coast: two-body RK4 from the insertion state; elliptical orbits are shown at least to apogee.
-  const period = 2 * Math.PI * Math.sqrt(((elliptical ? (rp + ra) / 2 : a)) ** 3 / mu);
-  const coast = Math.min(12 * 3600, Math.max(coastSeconds, elliptical ? period / 2 : 0));
+  const period = 2 * Math.PI * Math.sqrt(((elliptical ? (rp + ra) / 2 : orbitOverride ? targetRadius : a)) ** 3 / mu);
+  const transferHalf = highCircular ? Math.PI * Math.sqrt(((parking + targetRadius) / 2) ** 3 / mu) : 0;
+  const coast = Math.min(12 * 3600, Math.max(coastSeconds, elliptical ? period / 2 : 0, highCircular ? transferHalf + 3600 : 0));
   const accel = r => { const k = -mu / Math.hypot(r[0], r[1], r[2]) ** 3; return r.map(x => x * k); };
   const deriv = y => [...y.slice(3), ...accel(y)];
   const step = (y, dt) => {
@@ -191,12 +200,18 @@ export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], 
     const p0 = ascentPosition(time - 500), p1 = ascentPosition(time + 500);
     samples.push([time, ...ascentPosition(time), ...p1.map((x, i) => x - p0[i])]);
   }
-  let y = insertionState;
+  let y = insertionState, circularised = !highCircular;
   for (let elapsed = 0; elapsed <= coast; elapsed += stepSeconds) {
+    if (!circularised && elapsed >= transferHalf) {
+      // Circularisation burn at transfer apogee: keep direction, set circular speed.
+      const r = Math.hypot(y[0], y[1], y[2]), v = Math.hypot(y[3], y[4], y[5]), k = Math.sqrt(mu / r) / v;
+      y = [y[0], y[1], y[2], y[3] * k, y[4] * k, y[5] * k]; circularised = true;
+    }
     samples.push([tIns + elapsed * 1000, ...y]);
     for (let k = 0; k < 4; k++) y = step(y, stepSeconds / 4);
   }
-  return { samples, insertionTime: tIns, altitudeKm: insertionRadius - R, perigeeKm: rp - R, apogeeKm: ra - R, eccentricity: e, crossPlaneKm,
+  return { samples, insertionTime: tIns, altitudeKm: (highCircular ? targetRadius : insertionRadius) - R, perigeeKm: rp - R, apogeeKm: ra - R, eccentricity: e, crossPlaneKm,
+    highCircular, circularisationTime: highCircular ? tIns + transferHalf * 1000 : null,
     orbitSource: source, transferAssumed, insertionAtPerigee: usePerigee,
     assumptions: { seconds, downrangeKm: theta * R, coastSeconds: coast, calibration: ASCENT.calibration } };
 }
@@ -206,7 +221,9 @@ export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], 
 // its tracked final orbit by raiseEnd. Angular momentum and eccentricity vectors are interpolated
 // (smoothstep in time); the position angle is integrated with theta' = h / r^2, so motion stays
 // continuous and Keplerian-looking. Real manoeuvre times are not public; raiseEnd is assumed.
-export function orbitRaisingModel({ deployTime, deployState, finalState, raiseDays = 5, latestEnd = Infinity, stepSeconds = 30, sampleSeconds = 120 }) {
+// raiseStart: UTC ms or 'first-apogee'; raiseEnd: UTC ms (else raiseDays after start, capped by latestEnd);
+// profile: 'smooth' (smoothstep, apogee-burn campaigns) or 'linear' (steady electric thrust).
+export function orbitRaisingModel({ deployTime, deployState, finalState, raiseDays = 5, latestEnd = Infinity, raiseStart: startOption = 'first-apogee', raiseEnd: endOption, profile = 'smooth', stepSeconds = 30, sampleSeconds = 120 }) {
   const mu = 398600.4418, dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
   const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
   const unit = a => { const m = Math.hypot(...a); return a.map(x => x / m); };
@@ -224,15 +241,18 @@ export function orbitRaisingModel({ deployTime, deployState, finalState, raiseDa
   const a0 = f0.p / (1 - f0.ecc ** 2), n0 = Math.sqrt(mu / a0 ** 3), nu0 = theta0 - f0.omega;
   const E0 = 2 * Math.atan2(Math.sqrt(1 - f0.ecc) * Math.sin(nu0 / 2), Math.sqrt(1 + f0.ecc) * Math.cos(nu0 / 2));
   const M0 = ((E0 - f0.ecc * Math.sin(E0)) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
-  const raiseStart = deployTime + ((M0 < Math.PI ? Math.PI : 3 * Math.PI) - M0) / n0 * 1000;
-  const raiseEnd = Math.max(raiseStart + 6 * 3600e3, Math.min(raiseStart + raiseDays * 86400e3, latestEnd));
-  const weight = t => { const x = Math.min(1, Math.max(0, (t - raiseStart) / (raiseEnd - raiseStart))); return x * x * (3 - 2 * x); };
+  const raiseStart = startOption === 'first-apogee' ? deployTime + ((M0 < Math.PI ? Math.PI : 3 * Math.PI) - M0) / n0 * 1000 : startOption;
+  const raiseEnd = endOption !== undefined ? Math.max(raiseStart + 3600e3, endOption) : Math.max(raiseStart + 6 * 3600e3, Math.min(raiseStart + raiseDays * 86400e3, latestEnd));
+  const weight = t => { const x = Math.min(1, Math.max(0, (t - raiseStart) / (raiseEnd - raiseStart))); return profile === 'linear' ? x : x * x * (3 - 2 * x); };
   const stateAt = (t, theta) => {
     const f = frame(weight(t)), nu = theta - f.omega, r = f.p / (1 + f.ecc * Math.cos(nu)), rate = f.hn / (r * r);
     const radial = f.ref.map((x, i) => Math.cos(theta) * x + Math.sin(theta) * f.side[i]), along = cross(f.hu, radial);
     const rdot = mu / f.hn * f.ecc * Math.sin(nu);
     return { rate, state: [...radial.map(x => x * r), ...radial.map((x, i) => x * rdot + along[i] * r * rate)] };
   };
+  // Long campaigns (weeks of electric thrust) use coarser sampling to stay within a few thousand rows.
+  sampleSeconds = Math.max(sampleSeconds, Math.ceil((raiseEnd - deployTime) / 1000 / 6000 / 60) * 60);
+  if (raiseEnd - deployTime > 2 * 86400e3) stepSeconds = Math.max(stepSeconds, 120);
   const samples = []; let theta = theta0;
   for (let t = deployTime, next = deployTime; t <= raiseEnd + stepSeconds * 1000; t += stepSeconds * 1000) {
     if (t >= next) { samples.push([t, ...stateAt(t, theta).state]); next += sampleSeconds * 1000; }
@@ -254,10 +274,14 @@ export function orbitRaisingModel({ deployTime, deployState, finalState, raiseDa
 //    phase-aligned SGP4 (shift decaying to zero at the element epoch).
 // deployTime: a real deployment time, or null to deploy where the vehicle first reaches the
 // object's orbital radius after insertionTime (e.g. Electron's kick-stage circularisation at apogee).
-export function alignToVehicle(object, vehicle, deployTime, { insertionSemiMajorAxisKm, insertionTime, propagate }) {
+// plan (from the deployment planner): { sync: true }, { sync: false, raise: { start, end, profile } }, or for
+// a stage { sync: false, follow: true, raise }: it follows the vehicle path until raise.start, then a
+// modeled disposal burn morphs it into its tracked orbit.
+// Without a plan, objects whose semi-major axis differs by > 20% from the insertion orbit are raised.
+export function alignToVehicle(object, vehicle, deployTime, { insertionSemiMajorAxisKm, insertionTime, propagate, plan = null }) {
   const mu = 398600.4418, period = object.period, epoch = object.epoch;
   const a = Math.cbrt(mu * (period / 1000 / (2 * Math.PI)) ** 2);
-  const raised = Math.abs(a - insertionSemiMajorAxisKm) / insertionSemiMajorAxisKm > .2;
+  const raised = plan ? !plan.sync : Math.abs(a - insertionSemiMajorAxisKm) / insertionSemiMajorAxisKm > .2;
   if (deployTime === null && raised) deployTime = insertionTime;
   if (deployTime === null) {
     // First time the vehicle's radius is within 5 km of its closest match to the object's orbit
@@ -281,27 +305,39 @@ export function alignToVehicle(object, vehicle, deployTime, { insertionSemiMajor
     return best;
   };
   if (raised) {
-    const v = target, speed = Math.hypot(v[3], v[4], v[5]), push = .0005;
+    const follow = !!plan?.follow, from = follow ? Math.min(Math.max(plan.raise.start, deployTime), vehicle.end) : deployTime;
+    const v = follow ? vehicle.stateAt(from) : target, speed = Math.hypot(v[3], v[4], v[5]), push = follow ? 0 : .0005;
     const deployState = [v[0], v[1], v[2], ...[3, 4, 5].map(i => v[i] * (1 + push / speed))];
-    const sampleEnd = Math.min(epoch - 12 * 3600e3, deployTime + 8 * 86400e3);
+    const sampleEnd = plan?.raise && plan.raise.end !== undefined ? Math.min(plan.raise.end, epoch - 12 * 3600e3) : Math.min(epoch - 12 * 3600e3, deployTime + 8 * 86400e3);
     const finalState = propagate(object, Math.max(sampleEnd, deployTime + 3600e3));
     if (!finalState) return null;
-    const raising = orbitRaisingModel({ deployTime, deployState, finalState, latestEnd: epoch - 12 * 3600e3 });
+    const raise = plan?.raise, latest = epoch - 12 * 3600e3;
+    const raising = orbitRaisingModel({ deployTime: from, deployState, finalState, latestEnd: latest,
+      ...(raise ? { raiseStart: raise.start === 'first-apogee' ? 'first-apogee' : Math.max(from, raise.start), raiseEnd: Math.min(raise.end, latest), profile: raise.profile } : {}) });
     const series = { samples: raising.samples, end: raising.samples.at(-1)[0] };
-    const lookup = t => { // linear interpolation between 2-minute samples
-      const rows = series.samples, i = Math.min(rows.length - 2, Math.max(0, Math.floor((t - rows[0][0]) / (rows[1][0] - rows[0][0]))));
-      const f = (t - rows[i][0]) / (rows[i + 1][0] - rows[i][0]); return rows[i].slice(1).map((x, k) => x + (rows[i + 1][k + 1] - x) * f);
+    const lookup = t => { // cubic Hermite between samples (positions and velocities)
+      const rows = series.samples; let lo = 0, hi = rows.length - 1;
+      t = Math.min(Math.max(t, rows[0][0]), rows[hi][0]);
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (rows[mid][0] <= t) lo = mid; else hi = mid; }
+      const A = rows[lo], B = rows[hi], d = (B[0] - A[0]) / 1000, u = d ? (t - A[0]) / 1000 / d : 0, u2 = u * u, u3 = u2 * u, out = [];
+      for (let k = 1; k <= 3; k++) {
+        out[k - 1] = (2*u3-3*u2+1)*A[k] + (u3-2*u2+u)*d*A[k+3] + (-2*u3+3*u2)*B[k] + (u3-u2)*d*B[k+3];
+        out[k + 2] = d ? (6*u2-6*u)/d*A[k] + (3*u2-4*u+1)*A[k+3] + (-6*u2+6*u)/d*B[k] + (3*u2-2*u)*B[k+3] : A[k+3];
+      }
+      return out;
     };
     const handover = phaseTo(raising.raiseEnd, lookup(raising.raiseEnd));
-    return { mode: 'raised', deployTime, epoch, raiseStart: raising.raiseStart, raiseEnd: raising.raiseEnd, lookup, tau0: handover.tau, residualKm: handover.km };
+    return { mode: follow ? 'stage' : 'raised', deployTime, epoch, followUntil: follow ? from : null, vehicle: follow ? vehicle : null,
+      raiseStart: raising.raiseStart, raiseEnd: raising.raiseEnd, lookup, tau0: handover.tau, residualKm: handover.km };
   }
   const best = phaseTo(deployTime, target);
   return { mode: 'phase', deployTime, epoch, tau0: best.tau, residualKm: best.km };
 }
 // State of an aligned object at time, using propagate(object, t) for raw SGP4 states.
 export function alignedState(display, object, time, propagate) {
-  const from = display.mode === 'raised' ? display.raiseEnd : display.deployTime;
-  if (display.mode === 'raised' && time <= display.raiseEnd) return display.lookup(Math.max(time, display.deployTime));
+  const from = display.mode === 'raised' || display.mode === 'stage' ? display.raiseEnd : display.deployTime;
+  if (display.mode === 'stage' && time <= display.followUntil) return display.vehicle.stateAt(Math.max(time, display.vehicle.start));
+  if ((display.mode === 'raised' || display.mode === 'stage') && time <= display.raiseEnd) return display.lookup(Math.max(time, display.deployTime));
   if (time >= display.epoch) return propagate(object, time);
   const f = Math.max(0, Math.min(1, (time - from) / (display.epoch - from)));
   return propagate(object, time + display.tau0 * (1 - f));
