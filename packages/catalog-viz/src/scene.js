@@ -62,8 +62,8 @@ export class CatalogScene {
   }
   // Markers render in the transparent pass after paths (renderOrder) so a path line at the
   // same depth never paints over its own marker. They skip the depth test (a sprite near the
-  // limb would be half-clipped by Earth) and are hidden analytically when their centre is
-  // behind Earth or the Moon (see render).
+  // limb would be half-clipped by Earth); when their centre is behind Earth or the Moon they
+  // are drawn faded instead (see render), and their labels get the 'behind' style.
   marker(color, size = 7) {
     const points=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute([0,0,0],3)), new THREE.PointsMaterial({color,size,sizeAttenuation:false,transparent:true,depthTest:false}));
     points.renderOrder=2; return points;
@@ -223,22 +223,23 @@ export class CatalogScene {
     const distance=Math.hypot(...this.moonState.slice(0,3));
     const inverse=[this.basis[0],this.basis[3],this.basis[6],this.basis[1],this.basis[4],this.basis[7],this.basis[2],this.basis[5],this.basis[8]];
     for(const {state,marker} of this.lagrange)marker.position.fromArray(multiply(inverse,[state[0]+EARTH_MOON.mu,state[1],state[2]])).multiplyScalar(distance/SCALE);
-    this.root.updateMatrixWorld(true);const hidden=marker=>this.occluded(marker.getWorldPosition(new THREE.Vector3()));
-    for(const {marker} of this.lagrange)marker.visible=this.lagrangeVisible!==false&&!hidden(marker);
+    this.root.updateMatrixWorld(true);
+    const behind=marker=>{const b=this.occluded(marker.getWorldPosition(new THREE.Vector3()));marker.material.opacity=b?.3:1;marker.userData.behind=b;return b;};
+    for(const {marker} of this.lagrange){marker.visible=this.lagrangeVisible!==false;behind(marker);}
     for(const pad of this.pads.values()){
       // The display Earth is a sphere of equatorial radius; lift WGS-84 pads 15 km
       // above it so high-latitude sites are not hidden inside the mesh.
       const p=padPosition(pad.lat,pad.lon,time),r=Math.hypot(...p),k=(6378.1363+15)/r/SCALE;
       pad.marker.position.set(p[0]*k,p[1]*k,p[2]*k);
       pad.marker.material.size=(pad.emphasis?8:5)+(pad.pulse??0)*(6+4*Math.sin(performance.now()/180));
-      pad.marker.updateMatrixWorld();pad.marker.visible=!hidden(pad.marker);
+      pad.marker.updateMatrixWorld();behind(pad.marker);
     }
     if(this.material){this.root.updateMatrixWorld(true);this.material.uniforms.cameraLocal.value.copy(this.root.worldToLocal(this.camera.position.clone()));this.material.uniforms.moonLocal.value.copy(this.moon.position);}
     if(this.pair)this.material.uniforms.fraction.value=Math.max(0,Math.min(1,(time-this.pair.a.time)/(this.pair.b.time-this.pair.a.time)));
     for(const [id,track] of this.tracks) {
       const state=states.get(id);track.line.visible=true;
       if(state){track.marker.position.fromArray(state).multiplyScalar(1/SCALE);track.marker.updateMatrixWorld();}
-      track.marker.visible=!!state&&!hidden(track.marker);
+      track.marker.visible=!!state;if(state)behind(track.marker);
       if(track.altitude){const text=state?`${track.name} · ${Math.round(Math.hypot(state[0],state[1],state[2])-6378.137).toLocaleString()} km`:track.name;if(track.label.el.textContent!==text)track.label.el.textContent=text;}
       track.material.uniforms.now.value=(time-track.origin)/1000;track.material.uniforms.horizon.value=horizon/1000;
     }
@@ -246,10 +247,15 @@ export class CatalogScene {
     const rect=this.host.getBoundingClientRect(),used=[];
     for(const {el,object} of this.labels) {
       const world=object.getWorldPosition(new THREE.Vector3()),p=world.clone().project(this.camera);
-      const hide=!object.visible||p.z>1||p.z< -1||Math.abs(p.x)>1||Math.abs(p.y)>1||((object!==this.earth&&object!==this.moon)&&this.occluded(world));
+      const hide=!object.visible||p.z>1||p.z< -1||Math.abs(p.x)>1||Math.abs(p.y)>1;
       el.hidden=hide;if(hide)continue;
+      // Objects behind Earth or the Moon keep their label, styled as 'behind'.
+      el.classList.toggle('behind',object!==this.earth&&object!==this.moon&&this.occluded(world));
       let x=(p.x+1)*rect.width/2+9,y=(1-p.y)*rect.height/2-10;
-      for(let attempt=0;attempt<5&&used.some(q=>Math.abs(q[0]-x)<130&&Math.abs(q[1]-y)<19);attempt++)y+=20;
+      const clash=()=>used.some(q=>Math.abs(q[0]-x)<130&&Math.abs(q[1]-y)<19);
+      for(let attempt=0;attempt<5&&clash();attempt++)y+=20;
+      // A label with no free slot (e.g. a bunched satellite train) is hidden rather than overprinted.
+      if(clash()){el.hidden=true;continue;}
       used.push([x,y]);el.style.transform=`translate(${Math.min(rect.width-el.offsetWidth-5,Math.max(5,x))}px,${Math.min(rect.height-20,Math.max(5,y))}px)`;
     }
   }

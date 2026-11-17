@@ -60,6 +60,13 @@ test('launch selection jumps to T−5 min, hides objects before liftoff and high
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(before.launchMembers);
   await page.locator('[data-launch-pin]').click(); await expect(page.locator('#pinned .pin')).not.toHaveCount(0);
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.filter(t => /STARLINK|·.*\d+ km/.test(t ?? '')).length)).toBeGreaterThan(0);
+  // Markers behind Earth/Moon stay labelled, with a faded marker and a 'behind' label.
+  await page.waitForTimeout(500);
+  const markers = await page.evaluate(() => catalogMarkerDiagnostics());
+  for (const m of markers) {
+    expect(m.label.behind).toBe(m.behind);
+    if (m.behind) expect(m.opacity).toBeLessThan(.5); else expect(m.opacity).toBe(1);
+  }
   await page.screenshot({ path: 'test-results/launch-group.png' });
   await page.locator('#search').fill(target.designator); await expect(page.locator('#results .result')).not.toHaveCount(0);
   await page.locator('[data-launch-clear]').click(); expect(await page.evaluate(() => catalogDiagnostics().highlighted)).toBe(-1);
