@@ -70,20 +70,24 @@ export class CatalogScene {
     geometry.setAttribute('launch',new THREE.BufferAttribute(launchIds,1));
     for(const key of ['position','velocity','nextPosition','nextVelocity']) geometry.setAttribute(key,new THREE.BufferAttribute(new Float32Array(count*3),3));
     geometry.setAttribute('color',new THREE.BufferAttribute(colors,3)); geometry.setAttribute('group',new THREE.BufferAttribute(groups,1)); geometry.setAttribute('valid',new THREE.BufferAttribute(new Float32Array(count),1));
-    this.material = new THREE.ShaderMaterial({transparent:true,depthWrite:false,vertexColors:true,
-      uniforms:{fraction:{value:0},duration:{value:1},groups:{value:new THREE.Vector4(1,1,1,1)},size:{value:2.8*this.renderer.getPixelRatio()},selected:{value:-1},accent:{value:new THREE.Color(LAUNCH_COLOR)}},
+    // Earth/Moon occlusion is analytic in the shader (depthTest off) so that a highlighted
+    // launch group stays faintly visible behind the bodies instead of drawing through them.
+    this.material = new THREE.ShaderMaterial({transparent:true,depthWrite:false,depthTest:false,vertexColors:true,
+      uniforms:{fraction:{value:0},duration:{value:1},groups:{value:new THREE.Vector4(1,1,1,1)},size:{value:2.8*this.renderer.getPixelRatio()},selected:{value:-1},accent:{value:new THREE.Color(LAUNCH_COLOR)},cameraLocal:{value:new THREE.Vector3()},moonLocal:{value:new THREE.Vector3()},earthRadius:{value:6378.1363/SCALE},moonRadius:{value:1737.4/SCALE}},
       vertexShader:`attribute vec3 velocity; attribute vec3 nextPosition; attribute vec3 nextVelocity; attribute float group; attribute float valid; attribute float launch;
         uniform float fraction; uniform float duration; uniform vec4 groups; uniform float size; uniform float selected; uniform vec3 accent;
+        uniform vec3 cameraLocal; uniform vec3 moonLocal; uniform float earthRadius; uniform float moonRadius;
         varying vec3 tint; varying float show; varying float alpha;
+        float behind(vec3 p,vec3 center,float radius){vec3 d=p-cameraLocal;float len=length(d);d/=len;vec3 oc=center-cameraLocal;float t=dot(oc,d);
+          if(t<=0.||t>=len)return 0.;vec3 q=oc-t*d;return dot(q,q)<radius*radius?1.:0.;}
         void main(){float u=fraction;float u2=u*u;float u3=u2*u;
           vec3 p=(2.*u3-3.*u2+1.)*position+(u3-2.*u2+u)*duration*velocity+(-2.*u3+3.*u2)*nextPosition+(u3-u2)*duration*nextVelocity;
           bool hit=selected>-.5&&abs(launch-selected)<.5;
           show=valid*(hit?1.:(group<.5?groups.x:group<1.5?groups.y:group<2.5?groups.z:groups.w));
-          tint=hit?accent:color;alpha=hit?1.:selected>-.5?.3:.86;
-          vec4 clip=projectionMatrix*modelViewMatrix*vec4(p,1.);
-          // Draw the selected launch group in front of the rest of the population.
-          if(hit)clip.z-=1e-4*clip.w;
-          gl_Position=clip;gl_PointSize=hit?size*1.9:size;}`,
+          float hidden=max(behind(p,vec3(0.),earthRadius),behind(p,moonLocal,moonRadius));
+          tint=hit?accent:color;alpha=hit?(hidden>.5?.22:1.):selected>-.5?.3:.86;
+          if(hidden>.5&&!hit)show=0.;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);gl_PointSize=hit?size*(hidden>.5?1.3:1.9):size;}`,
       fragmentShader:`varying vec3 tint;varying float show;varying float alpha;void main(){float r=length(gl_PointCoord-vec2(.5));if(show<.5||r>.5)discard;gl_FragColor=vec4(tint,alpha*smoothstep(.5,.25,r));}`});
     this.cloud=new THREE.Points(geometry,this.material); this.cloud.frustumCulled=false; this.root.add(this.cloud);
   }
@@ -113,7 +117,7 @@ export class CatalogScene {
     }
   }
   filter(groups) { this.visibleGroups=groups; this.material?.uniforms.groups.value.set(...['LEO','MEO','GEO','HEO'].map(g=>groups.has(g)?1:0)); }
-  setTrack(id, name, samples, color='#83ffd0') {
+  setTrack(id, name, samples, color='#83ffd0', { altitude=false }={}) {
     this.removeTrack(id);
     const marker=this.marker(color,7); this.root.add(marker); const label=this.addLabel(name,marker,'selected-label'); label.el.style.color=color;
     const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{now:{value:0},horizon:{value:3600}},
@@ -122,7 +126,7 @@ export class CatalogScene {
         if(d>0.)gl_FragColor=vec4(.7,.75,.8,.55*pow(max(0.,1.-d/horizon),1.5));
         else gl_FragColor=vec4(mix(vec3(.09,.38,.27),vec3(.37,1.,.70),exp(d/horizon)),.85);}`});
     const line=new THREE.LineSegments(new THREE.BufferGeometry(),material); line.frustumCulled=false; this.scene.add(line);
-    const track={id,samples,marker,label,line,material,origin:samples[0]?.[0]??0}; this.tracks.set(id,track); this.writeTrack(track);
+    const track={id,name,altitude,samples,marker,label,line,material,origin:samples[0]?.[0]??0}; this.tracks.set(id,track); this.writeTrack(track);
   }
   writeTrack(track) {
     const positions=[],epochs=[];
@@ -209,10 +213,12 @@ export class CatalogScene {
       pad.marker.position.set(p[0]*k,p[1]*k,p[2]*k);
       pad.marker.material.size=(pad.emphasis?8:5)+(pad.pulse??0)*(6+4*Math.sin(performance.now()/180));
     }
+    if(this.material){this.root.updateMatrixWorld(true);this.material.uniforms.cameraLocal.value.copy(this.root.worldToLocal(this.camera.position.clone()));this.material.uniforms.moonLocal.value.copy(this.moon.position);}
     if(this.pair)this.material.uniforms.fraction.value=Math.max(0,Math.min(1,(time-this.pair.a.time)/(this.pair.b.time-this.pair.a.time)));
     for(const [id,track] of this.tracks) {
       const state=states.get(id);track.marker.visible=!!state;track.line.visible=true;
       if(state)track.marker.position.fromArray(state).multiplyScalar(1/SCALE);
+      if(track.altitude){const text=state?`${track.name} · ${Math.round(Math.hypot(state[0],state[1],state[2])-6378.137).toLocaleString()} km`:track.name;if(track.label.el.textContent!==text)track.label.el.textContent=text;}
       track.material.uniforms.now.value=(time-track.origin)/1000;track.material.uniforms.horizon.value=horizon/1000;
     }
     this.renderer.render(this.scene,this.camera);

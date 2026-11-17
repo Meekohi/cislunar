@@ -55,3 +55,22 @@ test('pad positions rotate with Earth: J2000 vector recovers geodetic longitude 
     assert.ok(Math.abs(geocentric) <= Math.abs(lat) && Math.abs(lat) - Math.abs(geocentric) < .2);
   }
 });
+
+test('modeled ascent leaves the pad vertically, inserts into the group plane and coasts continuously', async () => {
+  const { ascentModel, ephemeris } = await import('../src/index.js');
+  const net = Date.parse('2026-11-13T22:47:36Z'), lat = 25.99677, lon = -97.15799;
+  const chosen = supplementalForLaunches(['2026-256'], [], fixture.supplemental.records);
+  const { objects } = compileCatalog(chosen);
+  const groupStates = objects.map(o => satelliteState(o, net + 540000));
+  const model = ascentModel({ lat, lon, net, groupStates }), series = ephemeris(model);
+  const start = series.stateAt(net), pad = padPosition(lat, lon, net);
+  assert.ok(Math.hypot(...start.slice(0, 3).map((x, i) => x - pad[i])) < 1);
+  assert.ok(model.altitudeKm > 150 && model.altitudeKm < 400 && Math.abs(model.crossPlaneKm) < 300);
+  // Compare with the pad at the same instant: in inertial axes the pad itself moves with Earth's rotation.
+  const early = series.stateAt(net + 30000), padNow = padPosition(lat, lon, net + 30000), r0 = Math.hypot(...padNow), climb = Math.hypot(...early.slice(0, 3)) - r0;
+  const ground = Math.acos(early.slice(0, 3).reduce((s, x, i) => s + x * padNow[i], 0) / Math.hypot(...early.slice(0, 3)) / r0) * 6378;
+  assert.ok(climb > 3 * ground, `climb ${climb} vs downrange ${ground}`);
+  const speed = t => Math.hypot(...series.stateAt(t).slice(3));
+  assert.ok(Math.abs(speed(model.insertionTime - 5000) - speed(model.insertionTime + 5000)) < .5);
+  assert.ok(Math.abs(Math.hypot(...series.stateAt(model.insertionTime + 600000).slice(0, 3)) - 6378.137 - model.altitudeKm) < 1e-6);
+});

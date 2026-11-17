@@ -76,3 +76,45 @@ export function padPosition(lat, lon, time) {
   const v = ObserverVector(MakeTime(new Date(time)), new Observer(lat, lon, 0), false);
   return [v.x * AU_KM, v.y * AU_KM, v.z * AU_KM];
 }
+
+// Modeled ascent: an illustration, not a reconstruction. The orbital plane and
+// insertion radius come from the launch group's elements (back-propagated to
+// insertion); the timing, downrange distance and altitude profile are assumed.
+// Returns Hermite rows [utcMs,x,y,z,vx,vy,vz] (km, km/s, J2000 axes).
+export const ASCENT = { seconds: 540, downrangeKm: 2000, coastSeconds: 2700, stepSeconds: 10 };
+export function ascentModel({ lat, lon, net, groupStates, ...options }) {
+  const { seconds, downrangeKm, coastSeconds, stepSeconds } = { ...ASCENT, ...options };
+  const states = groupStates.filter(Boolean);
+  if (!states.length) throw new Error('No group states to define an orbital plane');
+  const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const unit = a => { const m = Math.hypot(...a); return a.map(x => x / m); };
+  const tIns = net + seconds * 1000;
+  const h = unit(states.reduce((sum, s) => sum.map((x, i) => x + unit(cross(s, s.slice(3)))[i]), [0, 0, 0]));
+  const radius = states.reduce((sum, s) => sum + Math.hypot(s[0], s[1], s[2]), 0) / states.length;
+  const padAtInsertion = padPosition(lat, lon, tIns), crossPlaneKm = dot(padAtInsertion, h);
+  const u = unit(padAtInsertion.map((x, i) => x - crossPlaneKm * h[i])), w = cross(h, u), theta = downrangeKm / 6378.137;
+  const insertion = u.map((x, i) => Math.cos(theta) * x + Math.sin(theta) * w[i]), along = cross(h, insertion);
+  const slerp = (a, b, f) => {
+    const omega = Math.acos(Math.min(1, Math.max(-1, dot(a, b))));
+    if (omega < 1e-9) return a;
+    return a.map((x, i) => (Math.sin((1 - f) * omega) * x + Math.sin(f * omega) * b[i]) / Math.sin(omega));
+  };
+  const position = time => {
+    const dt = (time - net) / 1000;
+    if (dt <= seconds) {
+      // Vertical departure, horizontal arrival: altitude ~ 1-(1-s)^2, downrange ~ s^2.
+      const s = Math.max(0, dt / seconds), pad = padPosition(lat, lon, time), r0 = Math.hypot(...pad);
+      const r = r0 + (radius - r0) * (1 - (1 - s) ** 2);
+      return slerp(unit(pad), insertion, s * s).map(x => x * r);
+    }
+    const angle = Math.sqrt(398600.4418 / radius ** 3) * (dt - seconds);
+    return insertion.map((x, i) => radius * (Math.cos(angle) * x + Math.sin(angle) * along[i]));
+  };
+  const samples = [], end = net + (seconds + coastSeconds) * 1000;
+  for (let time = net; time <= end; time += stepSeconds * 1000) {
+    const a = position(time - 500), b = position(time + 500);
+    samples.push([time, ...position(time), ...b.map((x, i) => (x - a[i]) / 1)]);
+  }
+  return { samples, insertionTime: tIns, altitudeKm: radius - 6378.137, crossPlaneKm, assumptions: { seconds, downrangeKm, coastSeconds } };
+}

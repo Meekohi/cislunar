@@ -1,4 +1,4 @@
-import { compileCatalog, catalogFrame, satelliteState, ephemeris, numericalOrbit, pathWindow } from '@cislunar/catalog';
+import { compileCatalog, catalogFrame, satelliteState, ephemeris, numericalOrbit, pathWindow, ascentModel, ASCENT } from '@cislunar/catalog';
 
 let objects = [], byId, moon, sun;
 self.onmessage = async ({ data }) => {
@@ -26,6 +26,10 @@ self.onmessage = async ({ data }) => {
         return { id, samples, limited:window.limited, refreshAfter:Math.max(1000,(window.end-window.start)*.1) };
       });
       self.postMessage({ type: 'paths', request: data.request, time: data.time, horizon: data.horizon, paths });
+    } else if (data.type === 'ascent') {
+      const { designator, net, lat, lon } = data, insertion = net + ASCENT.seconds * 1000;
+      const groupStates = objects.filter(o => o.designator === designator).map(o => satelliteState({ ...o, launch: null }, insertion));
+      self.postMessage({ type: 'ascent', request: data.request, designator, model: ascentModel({ lat, lon, net, groupStates }) });
     } else if (data.type === 'custom') {
       const orbit = numericalOrbit({ ...data.settings, moon, sun });
       self.postMessage({ type: 'custom', orbit, ms: performance.now() - started });

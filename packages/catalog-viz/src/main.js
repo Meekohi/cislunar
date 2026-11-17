@@ -1,5 +1,5 @@
 import { mountAppNavigation } from '@cislunar/app-shell';
-import { DAY, ephemeris, positionEphemeris, coveredState, launchTimes, parseLaunchList, mergeLaunches } from '@cislunar/catalog';
+import { DAY, ephemeris, positionEphemeris, coveredState, launchTimes, parseLaunchList, mergeLaunches, ASCENT } from '@cislunar/catalog';
 import { CatalogScene, COLORS } from './scene.js';
 import { statusClass, countdown, shortDate, preciseNet } from './launch-format.js';
 import './style.css';
@@ -39,7 +39,7 @@ let scene,worker,snapshot,ephemerides,moon,sun,lro,missionData,objects=[],indexB
 let pair=null,nextPair=null,batchPending=false,batchRequest=0,pathsRequest=0,pathsPending=false,lastPaths=-Infinity,pathRefreshAfter=horizon*.2;
 let custom=null,customSeries=null,lastUI=0,frameCount=0,fps=0,previousFrame=performance.now();
 const missions=new Map();
-let launchData=null,launches=[],launchIndex=new Map(),objectsByPrefix=new Map(),recordSource=new Map(),allRecords=[],selectedLaunch=null,launchListMode='recent',launchListKey='',scheduleTimer=null;
+let launchData=null,launches=[],launchIndex=new Map(),objectsByPrefix=new Map(),recordSource=new Map(),allRecords=[],selectedLaunch=null,launchListMode='recent',launchListKey='',scheduleTimer=null,ascent=null,ascentSeries=null,ascentRequest=0;
 const pins=new Set(),groups=new Set(['LEO','MEO','GEO','HEO']);
 function message(text){$('message').textContent=text;}
 function span(){return Math.min(120,Math.max(10,speed*.7))*1000;}
@@ -50,7 +50,7 @@ function setPlaying(value){playing=value;$('play').textContent=playing?'Pause':'
 function seek(at){
   if(!Number.isFinite(at)||at<moon.start||at>=moon.end){message(`Choose a UTC time from ${format(moon.start)} to before ${format(moon.end)}.`);return;}
   time=at;pair=null;nextPair=null;scene.pair=null;scene.cloud.visible=false;
-  requestBatch(time);invalidatePaths();invalidateMissionPaths();message('');updateUI();
+  requestBatch(time);invalidatePaths();invalidateMissionPaths();message('');updateUI();updatePads();
 }
 function renderGroups(){
   $('groups').innerHTML=['LEO','MEO','GEO','HEO'].map(group=>`<label class="group"><input type="checkbox" value="${group}" checked><i style="background:${COLORS[group]}"></i><strong>${group}</strong><span>${objects.filter(o=>o.group===group).length.toLocaleString()}</span></label>`).join('');
@@ -107,6 +107,7 @@ function states(){
   const values=new Map();for(const id of pins)values.set(id,scene.state(indexById.get(id),time));
   for(const [id,mission] of missions)if(mission.enabled)values.set(id,coveredState(mission.provider,time));
   if(customSeries&&time>=customSeries.start&&time<=customSeries.end)values.set('custom',customSeries.stateAt(time));
+  if(ascentSeries&&time>=ascentSeries.start&&time<=ascentSeries.end)values.set('ascent',ascentSeries.stateAt(time));
   return values;
 }
 function updateUI(){
@@ -127,6 +128,8 @@ function selectLaunch(id,{jump=false}={}){
   const launch=launches.find(l=>l.id===id)??null;
   selectedLaunch=launch&&selectedLaunch?.id===launch.id&&!jump?null:launch;
   scene.highlightLaunch(selectedLaunch?.designator&&launchIndex.has(selectedLaunch.designator)?launchIndex.get(selectedLaunch.designator):-1);
+  ascentRequest++;ascent=ascentSeries=null;scene.removeTrack('ascent');
+  if(selectedLaunch&&launchObjects(selectedLaunch).length)worker.postMessage({type:'ascent',request:ascentRequest,designator:selectedLaunch.designator,net:selectedLaunch.net,lat:selectedLaunch.pad.lat,lon:selectedLaunch.pad.lon});
   if(selectedLaunch&&jump){
     const target=selectedLaunch.net-5*60000;
     if(target>=moon.start&&target<moon.end){seek(target);scene.fit('earth');}
@@ -151,7 +154,7 @@ function launchDetail(launch){
     <dt>Pad</dt><dd>${escape(launch.pad.name??'—')}${launch.pad.location?` · ${escape(launch.pad.location)}`:''}</dd>
     ${launch.mission?.orbit?`<dt>Target</dt><dd>${escape(launch.mission.orbit)}${launch.mission.type?` · ${escape(launch.mission.type)}`:''}</dd>`:''}
     <dt>Objects</dt><dd>${launch.designator?`${launch.designator} · `:''}${objectsText}</dd></dl>
-    ${members.length&&earliest?`<p class="hint">Positions near liftoff extrapolate the earliest elements here (epoch ${format(earliest)}, ${((earliest-launch.net)/DAY).toFixed(1)} d after launch). They are not ascent or deployment tracking.</p>`:''}
+    ${members.length&&earliest?`<p class="hint"><b>Modeled vehicle path</b> (yellow): the orbital plane and ${ascent?`${Math.round(ascent.altitudeKm)} km `:''}insertion altitude come from this group's elements; the ${ASCENT.seconds/60}-minute ascent, ${ASCENT.downrangeKm.toLocaleString()} km downrange insertion and climb profile are assumed. No public ascent trajectory exists. Satellites appear at modeled insertion, back-propagated from elements ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so their position along the orbit near launch is uncertain.</p>`:''}
     <div class="launch-actions"><button data-launch-jump ${inCoverage?'':'disabled title="Outside cached coverage"'}>Go to T−5 min</button><button data-launch-pin ${members.length?'':'disabled'}>Pin payloads</button></div></div>`;
 }
 function renderLaunches(){
@@ -251,10 +254,13 @@ async function init(){
     } else if(data.type==='paths'){
       pathsPending=false;if(data.request!==pathsRequest){requestPaths();return;}
       pathRefreshAfter=Math.min(horizon*.2,...data.paths.map(path=>path.refreshAfter));
-      for(const path of data.paths)if(pins.has(path.id))scene.setTrack(path.id,objects[indexById.get(path.id)].name,path.samples);
+      for(const path of data.paths)if(pins.has(path.id))scene.setTrack(path.id,objects[indexById.get(path.id)].name,path.samples,undefined,{altitude:true});
       $('path-note').textContent=(data.paths.some(p=>p.limited)||horizon>DAY)?'Paths are clipped to source coverage; short-period paths use a shorter window to preserve detail.':'';
+    } else if(data.type==='ascent'){
+      if(data.request!==ascentRequest)return;ascent=data.model;ascentSeries=ephemeris(ascent);
+      scene.setTrack('ascent',`${selectedLaunch?.rocket??'Vehicle'} · modeled`,ascent.samples.map(r=>[r[0],r.slice(1)]),'#ffd37a',{altitude:true});launchListKey='';renderLaunches();
     } else if(data.type==='custom'){
-      custom=data.orbit;customSeries=ephemeris(custom);scene.setTrack('custom','Test spacecraft',custom.samples.map(r=>[r[0],r.slice(1)]),'#ffb787');
+      custom=data.orbit;customSeries=ephemeris(custom);scene.setTrack('custom','Test spacecraft',custom.samples.map(r=>[r[0],r.slice(1)]),'#ffb787',{altitude:true});
       $('add-custom').disabled=false;$('remove-custom').hidden=false;updateUI();message(`Test spacecraft propagated in ${data.ms.toFixed(0)} ms.`);
     } else if(data.type==='error'){
       if(data.operation==='batch'&&data.request===batchRequest){batchPending=false;setPlaying(false);}
@@ -263,7 +269,8 @@ async function init(){
       message(`${data.operation}: ${data.message}`);
     }
   };
-  worker.postMessage({type:'init',records:[...raw.values()],ephemerides,launchTimes:[...launchTimes(launches)]});
+  // Payloads cannot be in orbit before insertion: hide group objects until NET + modeled ascent.
+  worker.postMessage({type:'init',records:[...raw.values()],ephemerides,launchTimes:[...launchTimes(launches)].map(([d,t])=>[d,t+ASCENT.seconds*1000])});
   $('launch-list').onclick=event=>{const id=event.target.closest('[data-launch]')?.dataset.launch;if(id){selectLaunch(id);renderTimeline();}};
   $('launch-detail').onclick=event=>{
     if(event.target.closest('[data-launch-clear]')){selectLaunch(selectedLaunch.id);renderTimeline();}
@@ -324,7 +331,7 @@ async function init(){
   window.catalogCameraDiagnostics=()=>({position:scene.camera.position.toArray(),quaternion:scene.camera.quaternion.toArray(),
     rotationPivot:scene.controls.rotationPivot?.toArray(),focus:scene.focus.toArray(),fov:scene.camera.fov,aspect:scene.camera.aspect,near:scene.camera.near,far:scene.camera.far,
     moon:Array.from(scene.displayPosition(scene.moonState).slice(0,3),x=>x/384400)});
-  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
+  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,ascent:ascent?{start:ascentSeries.start,end:ascentSeries.end,altitudeKm:ascent.altitudeKm,crossPlaneKm:ascent.crossPlaneKm}:null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackLabels:[...scene.tracks.values()].map(t=>t.label.el.textContent),trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
   requestAnimationFrame(tick);
 }
 init().catch(error=>{$('loading').textContent=`Unable to start: ${error.message}`;message(error.message);});

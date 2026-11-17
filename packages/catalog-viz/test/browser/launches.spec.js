@@ -35,9 +35,17 @@ test('launch selection jumps to T−5 min, hides objects before liftoff and high
   expect(before.pads.some(label => label.includes('T−00:0'))).toBe(true);
   await expect(page.locator('#launch-detail')).toContainText(target.designator);
   await page.screenshot({ path: 'test-results/launch-prelaunch.png' });
+  // Modeled ascent: vehicle flies, satellites stay hidden until insertion.
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().ascent?.altitudeKm)).toBeGreaterThan(100);
+  await page.locator('#epoch').fill(new Date(target.net + 240000).toISOString().slice(0, 19)); await page.locator('#jump').click();
+  await page.waitForFunction(() => catalogDiagnostics().batchMs > 0);
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.find(t => t?.includes('modeled')) ?? '')).toMatch(/modeled · \d+ km/);
+  expect(await page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(0);
+  await page.screenshot({ path: 'test-results/launch-ascent.png' });
   await page.locator('#epoch').fill(new Date(target.net + 3600000).toISOString().slice(0, 19)); await page.locator('#jump').click();
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(before.launchMembers);
   await page.locator('[data-launch-pin]').click(); await expect(page.locator('#pinned .pin')).not.toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.filter(t => /STARLINK|·.*\d+ km/.test(t ?? '')).length)).toBeGreaterThan(0);
   await page.screenshot({ path: 'test-results/launch-group.png' });
   await page.locator('#search').fill(target.designator); await expect(page.locator('#results .result')).not.toHaveCount(0);
   await page.locator('[data-launch-clear]').click(); expect(await page.evaluate(() => catalogDiagnostics().highlighted)).toBe(-1);
