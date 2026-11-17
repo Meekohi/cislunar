@@ -285,7 +285,7 @@ async function init(){
     } else if(data.type==='paths'){
       pathsPending=false;if(data.request!==pathsRequest){requestPaths();return;}
       pathRefreshAfter=Math.min(horizon*.2,...data.paths.map(path=>path.refreshAfter));
-      for(const path of data.paths)if(pins.has(path.id))scene.setTrack(path.id,objects[indexById.get(path.id)].name,path.samples,undefined,{altitude:isRocket(path.id)});
+      for(const path of data.paths)if(pins.has(path.id))scene.setTrack(path.id,objects[indexById.get(path.id)].name,path.samples,undefined,{altitude:isRocket(path.id),rocket:isRocket(path.id)});
       $('path-note').textContent=(data.paths.some(p=>p.limited)||horizon>DAY)?'Paths are clipped to source coverage; short-period paths use a shorter window to preserve detail.':'';
     } else if(data.type==='ascent'){
       if(data.request!==ascentRequest)return;ascent=data.model;ascentSeries=ephemeris(ascent);
@@ -293,7 +293,7 @@ async function init(){
       // With catalogued rocket bodies, the real stages carry on from insertion; draw the model only up to it.
       const shown=ascent.orbitSource==='rocket body'?ascent.samples.filter(r=>r[0]<=ascent.insertionTime):ascent.samples;
       ascentSeries=ephemeris({samples:shown});
-      scene.setTrack('ascent',`${selectedLaunch?.rocket??'Vehicle'} · modeled`,shown.map(r=>[r[0],r.slice(1)]),'#ffd37a',{altitude:true});launchListKey='';renderLaunches();seek(time);
+      scene.setTrack('ascent',`${selectedLaunch?.rocket??'Vehicle'} · modeled`,shown.map(r=>[r[0],r.slice(1)]),'#ffd37a',{altitude:true,rocket:true});launchListKey='';renderLaunches();seek(time);
     } else if(data.type==='custom'){
       custom=data.orbit;customSeries=ephemeris(custom);scene.setTrack('custom','Test spacecraft',custom.samples.map(r=>[r[0],r.slice(1)]),'#ffb787');
       $('add-custom').disabled=false;$('remove-custom').hidden=false;updateUI();message(`Test spacecraft propagated in ${data.ms.toFixed(0)} ms.`);

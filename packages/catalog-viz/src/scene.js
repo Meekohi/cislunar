@@ -5,6 +5,8 @@ import { lagrangePoints, EARTH_MOON } from '@cislunar/dynamics';
 
 export const COLORS = { LEO: '#57dcb7', MEO: '#e9bd69', GEO: '#88adff', HEO: '#ca91eb' };
 export const LAUNCH_COLOR = '#ff9f5a';
+// Rockets (modeled vehicle, rocket bodies): larger yellow markers drawn beneath satellite markers.
+export const ROCKET_COLOR = '#ffd84a', ROCKET_SIZE = 13;
 const IDENTITY = [1,0,0,0,1,0,0,0,1];
 export class CatalogScene {
   constructor(host, moon, sun) {
@@ -127,9 +129,10 @@ export class CatalogScene {
     }
   }
   filter(groups) { this.visibleGroups=groups; this.material?.uniforms.groups.value.set(...['LEO','MEO','GEO','HEO'].map(g=>groups.has(g)?1:0)); }
-  setTrack(id, name, samples, color='#83ffd0', { altitude=false }={}) {
+  setTrack(id, name, samples, color='#83ffd0', { altitude=false, rocket=false }={}) {
     this.removeTrack(id);
-    const marker=this.marker(color,7); this.root.add(marker); const label=this.addLabel(name,marker,'selected-label'); label.el.style.color=color;
+    const marker=this.marker(rocket?ROCKET_COLOR:color,rocket?ROCKET_SIZE:7); if(rocket)marker.renderOrder=1;
+    this.root.add(marker); const label=this.addLabel(name,marker,'selected-label'); label.el.style.color=rocket?ROCKET_COLOR:color;
     const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{now:{value:0},horizon:{value:3600}},
       vertexShader:`#include <common>
         #include <logdepthbuf_pars_vertex>
