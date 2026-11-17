@@ -390,7 +390,7 @@ async function init(){
       ephemerides:Object.fromEntries(Object.entries(ephemerides.bodies).map(([key,{samples,...source}])=>[key,{...source,start:samples[0][0],end:samples.at(-1)[0]}])),
       satellites:[...pins].map(id=>({id,source:recordSource.get(id),omm:objects[indexById.get(id)].record,state:scene.state(indexById.get(id))?Array.from(scene.state(indexById.get(id))):null})),
       missions:Object.fromEntries([...missions].filter(([,m])=>m.enabled).map(([id,m])=>{const {samples,...source}=m.provider.source;const state=coveredState(m.provider,time);return[id,{source,state:state?Array.from(state):null,velocityType:samples[0].length===4?'estimated derivative of interpolated positions':'source velocity',start:m.provider.start,end:m.provider.end}];})),
-      lro:$('lro').checked?Array.from(lro.stateAt(time)):null,custom:custom?{...custom,state:states().get('custom')?Array.from(states().get('custom')):null}:null};
+      lro:$('lro').checked&&time>=lro.start&&time<=lro.end?Array.from(lro.stateAt(time)):null,custom:custom?{...custom,state:states().get('custom')?Array.from(states().get('custom')):null}:null};
     const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='cislunar-catalog-states.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
   // Read-only diagnostics for browser checks and local performance inspection.

@@ -3,6 +3,7 @@ import { MakeTime, e_tilt, Rotation_EQD_EQJ } from 'astronomy-engine';
 import { createPointMassModel, GM, propagate } from '@cislunar/dynamics';
 export { unwrapSSC, parseSSCLocations, positionEphemeris, coveredState, pathWindow } from './missions.js';
 export { planLaunch } from './plan.js';
+export { synodicFrame, cr3bpToEphemeris, ephemerisToCr3bp, synodicClock, datedModel, circularMoon, blendedMoon, cyclerGuess, targetSegments, correctCycler } from './cycler.js';
 export { DEPLOYMENT_RESEARCH, GTO_RAISE, researchFor, orbitOf, releaseOrbit, inSync, raiseSchedule } from './deployment.js';
 export { designatorPrefix, normalizeLaunch, parseLaunchList, mergeLaunches, launchTimes, supplementalForLaunches, padPosition, ascentModel, ascentProfile, ASCENT, durationSeconds, launchEvents, alignToVehicle, alignedState, orbitRaisingModel } from './launches.js';
 import { designatorPrefix, alignedState } from './launches.js';

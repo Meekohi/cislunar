@@ -27,17 +27,22 @@ const day = 86_400_000, midnight = Math.floor(Date.parse(catalog.fetchedAt) / da
 // this window) can be replayed from liftoff.
 const start = new Date(midnight - 33 * day).toISOString().slice(0, 10);
 const stop = new Date(midnight + 29 * day).toISOString().slice(0, 10);
+// Moon and Sun (hourly, small) extend further ahead so a full (3,3) cycler cycle (~85 days) can be
+// corrected in the dated model; spacecraft trajectories keep the core window.
+const longStop = new Date(midnight + 150 * day).toISOString().slice(0, 10);
 let cached;
 try { cached = JSON.parse(await readFile(new URL('ephemerides.json', dir), 'utf8')); } catch { /* first download */ }
-if (cached?.start === start && cached?.stop === stop && cached.bodies.tess) {
-  console.log(`Keeping Horizons cache ${start} to ${stop}.`);
+const targets = [['moon', '301', '1 h', longStop], ['sun', '10', '1 h', longStop], ['lro', '-85', '2 m', stop], ['tess', '-95', '15 m', stop]];
+if (cached?.start === start && cached?.stop === stop && targets.every(([name, , , end]) => cached.bodies[name]?.stop === end)) {
+  console.log(`Keeping Horizons cache ${start} to ${stop} (Moon/Sun to ${longStop}).`);
 } else {
-  const bodies = cached?.start === start && cached?.stop === stop ? cached.bodies : {};
-  for (const [name, id, step] of [['moon', '301', '1 h'], ['sun', '10', '1 h'], ['lro', '-85', '2 m'], ['tess', '-95', '15 m']]) {
-    if (bodies[name]) continue;
+  const bodies = cached?.start === start ? cached.bodies : {};
+  for (const [name, id, step, bodyStop] of targets) {
+    // Reuse a body only if it was fetched for exactly this window (older caches lack body.stop).
+    if (bodies[name] && (bodies[name].stop ?? stop) === bodyStop && (bodies[name].start ?? start) === start) continue;
     const params = new URLSearchParams({ format: 'json', COMMAND: `'${id}'`, CENTER: "'500@399'", MAKE_EPHEM: 'YES',
       EPHEM_TYPE: 'VECTORS', REF_PLANE: 'FRAME', REF_SYSTEM: 'ICRF', VEC_TABLE: '2', VEC_CORR: 'NONE',
-      OUT_UNITS: 'KM-S', CSV_FORMAT: 'YES', TIME_TYPE: 'UT', START_TIME: `'${start}'`, STOP_TIME: `'${stop}'`, STEP_SIZE: `'${step}'` });
+      OUT_UNITS: 'KM-S', CSV_FORMAT: 'YES', TIME_TYPE: 'UT', START_TIME: `'${start}'`, STOP_TIME: `'${bodyStop}'`, STEP_SIZE: `'${step}'` });
     const source = `https://ssd.jpl.nasa.gov/api/horizons.api?${params}`;
     const response = JSON.parse(await fetchText(source));
     const raw = response.result;
@@ -48,8 +53,8 @@ if (cached?.start === start && cached?.stop === stop && cached.bodies.tess) {
       return [Math.round((Number(values[0]) - 2440587.5) * day), ...values.slice(2, 8).map(Number)];
     });
     if (samples.length < 2 || samples.some(s => s.length !== 7 || !s.every(Number.isFinite))) throw new Error(`Malformed ${name} vectors`);
-    bodies[name] = { id, source, fetchedAt: new Date().toISOString(), step, frame: 'ICRF', center: 'Earth', timeScale: 'UTC', units: 'km, km/s', header, footer, samples };
-    console.log(`${name}: ${samples.length} states, ${start} to ${stop}`);
+    bodies[name] = { id, source, fetchedAt: new Date().toISOString(), step, start, stop: bodyStop, frame: 'ICRF', center: 'Earth', timeScale: 'UTC', units: 'km, km/s', header, footer, samples };
+    console.log(`${name}: ${samples.length} states, ${start} to ${bodyStop}`);
   }
   await save('ephemerides.json', { schemaVersion: 1, start, stop, bodies });
 }

@@ -1,1 +1,1 @@
-{"name":"@cislunar/catalog","version":"0.1.0","type":"module","private":true,"exports":"./src/index.js","scripts":{"test":"node --test test/*.test.js"},"dependencies":{"@cislunar/dynamics":"0.1.0","satellite.js":"7.1.0","astronomy-engine":"2.1.19"}}
+{"name": "@cislunar/catalog", "version": "0.1.0", "type": "module", "private": true, "exports": "./src/index.js", "scripts": {"test": "node --test test/*.test.js"}, "dependencies": {"@cislunar/dynamics": "0.1.0", "satellite.js": "7.1.0", "astronomy-engine": "2.1.19"}, "devDependencies": {"@cislunar/scenarios": "0.1.0"}}

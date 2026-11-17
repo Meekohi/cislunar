@@ -8,14 +8,19 @@
  *
  * segment(i, state, t0, t1) -> { finalState, stm } (stm: 6x6 nested rows).
  * scale: [position, velocity] scales for the minimum-norm metric (e.g. km and km/s).
+ * freeVelocityNodes: optional node indices (1..N-2) where only position continuity is required; the
+ *   remaining velocity jump there is an impulsive burn (returned in `burns`).
+ * weights: optional per-patch multipliers of scale (< 1 makes that patch costlier to move,
+ *   e.g. to keep the free ends of a trajectory from absorbing most of the correction).
  * Returns { states, converged, iterations, history: [{ maxPosition, maxVelocity }], defects }.
  */
-export function multipleShooting({ times, states, segment, scale = [1, 1], positionTolerance = 1e-3, velocityTolerance = 1e-6,
+export function multipleShooting({ times, states, segment, scale = [1, 1], weights = null, freeVelocityNodes = [], positionTolerance = 1e-3, velocityTolerance = 1e-6,
   maxIterations = 25, onIteration = () => {} }) {
   const N = states.length;
   if (N < 2 || times.length !== N) throw new RangeError('Need at least two patch points with matching times');
   let X = states.map(s => Array.from(s));
-  const S = [scale[0], scale[0], scale[0], scale[1], scale[1], scale[1]];
+  const base = [scale[0], scale[0], scale[0], scale[1], scale[1], scale[1]];
+  const Sp = Array.from({ length: N }, (_, i) => base.map(x => x * (weights ? weights[i] : 1)));
   const evaluate = Xs => {
     const segs = [];
     for (let i = 0; i < N - 1; i++) {
@@ -26,8 +31,10 @@ export function multipleShooting({ times, states, segment, scale = [1, 1], posit
     return segs;
   };
   const measure = segs => ({ maxPosition: Math.max(...segs.map(s => Math.hypot(s.defect[0], s.defect[1], s.defect[2]))),
-    maxVelocity: Math.max(...segs.map(s => Math.hypot(s.defect[3], s.defect[4], s.defect[5]))) });
-  const norm = segs => Math.sqrt(segs.reduce((sum, s) => sum + s.defect.reduce((t, d, k) => t + (d / S[k]) ** 2, 0), 0));
+    maxVelocity: Math.max(0, ...segs.filter((_, i) => !free.has(i + 1)).map(s => Math.hypot(s.defect[3], s.defect[4], s.defect[5]))) });
+  // Constrained components of segment i's defect (all 6, or position only at a free-velocity node).
+  const free = new Set(freeVelocityNodes), rows = Array.from({ length: N - 1 }, (_, i) => free.has(i + 1) ? [0, 1, 2] : [0, 1, 2, 3, 4, 5]);
+  const norm = segs => Math.sqrt(segs.reduce((sum, s, i) => sum + rows[i].reduce((t, k) => t + (s.defect[k] / Sp[i + 1][k]) ** 2, 0), 0));
   let segs = evaluate(X);
   if (!segs) throw new Error('Initial guess could not be propagated');
   const history = [measure(segs)];
@@ -35,24 +42,25 @@ export function multipleShooting({ times, states, segment, scale = [1, 1], posit
   let iteration = 0;
   while (!(history.at(-1).maxPosition < positionTolerance && history.at(-1).maxVelocity < velocityTolerance) && iteration < maxIterations) {
     iteration++;
-    // Scaled blocks: P_i = S^-1 Phi_i S, scaled defect f_i = S^-1 F_i.
-    const P = segs.map(s => s.stm.map((row, a) => row.map((v, b) => v * S[b] / S[a])));
-    const f = segs.map(s => s.defect.map((d, k) => d / S[k]));
-    // (J J^T): diagonal D_i = P_i P_i^T + I, off-diagonal (i, i+1) = -P_{i+1}^T.
-    const D = P.map(p => add(mulT(p, p), identity()));
-    const U = P.slice(1).map(p => scaleM(transpose(p), -1));
+    // Scaled blocks: P_i = E_i S_{i+1}^-1 Phi_i S_i (E_i selects the constrained rows), scaled defect
+    // f_i = E_i S_{i+1}^-1 F_i; the node-(i+1) block of row group i is -E_i.
+    const P = segs.map((s, i) => rows[i].map(a => s.stm[a].map((v, b) => v * Sp[i][b] / Sp[i + 1][a])));
+    const f = segs.map((s, i) => rows[i].map(k => s.defect[k] / Sp[i + 1][k]));
+    // (J J^T): diagonal D_i = P_i P_i^T + I, off-diagonal (i, i+1) = -E_i P_{i+1}^T.
+    const D = P.map(p => add(mulT(p, p), identityN(p.length)));
+    const U = P.slice(1).map((p, i) => rows[i].map(a => p.map(r => -r[a])));
     const y = blockTridiagonalSolve(D, U, f.map(v => v.map(x => -x)));
-    // dz = J^T y: dz_i = P_i^T y_i - y_{i-1}.
+    // dz = J^T y: dz_i = P_i^T y_i - E_{i-1}^T y_{i-1}.
     const dz = Array.from({ length: N }, (_, i) => {
       const v = new Array(6).fill(0);
-      if (i < N - 1) { const pt = transpose(P[i]); for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) v[a] += pt[a][b] * y[i][b]; }
-      if (i > 0) for (let a = 0; a < 6; a++) v[a] -= y[i - 1][a];
+      if (i < N - 1) for (let a = 0; a < 6; a++) for (let b = 0; b < P[i].length; b++) v[a] += P[i][b][a] * y[i][b];
+      if (i > 0) rows[i - 1].forEach((k, b) => { v[k] -= y[i - 1][b]; });
       return v;
     });
     const before = norm(segs);
     let lambda = 1, accepted = null;
     for (let tries = 0; tries < 8; tries++, lambda /= 2) {
-      const trial = X.map((x, i) => x.map((v, k) => v + lambda * dz[i][k] * S[k]));
+      const trial = X.map((x, i) => x.map((v, k) => v + lambda * dz[i][k] * Sp[i][k]));
       const trialSegs = evaluate(trial);
       if (trialSegs && norm(trialSegs) < before) { accepted = { X: trial, segs: trialSegs }; break; }
     }
@@ -62,7 +70,8 @@ export function multipleShooting({ times, states, segment, scale = [1, 1], posit
     onIteration({ iteration, step: lambda, ...history.at(-1) });
   }
   const last = history.at(-1);
-  return { states: X, converged: last.maxPosition < positionTolerance && last.maxVelocity < velocityTolerance, iterations: iteration, history, defects: segs.map(s => s.defect) };
+  const burns = [...free].sort((a, b) => a - b).map(node => ({ node, time: times[node], dv: segs[node - 1].defect.slice(3).map(x => -x) }));
+  return { states: X, converged: last.maxPosition < positionTolerance && last.maxVelocity < velocityTolerance, iterations: iteration, history, defects: segs.map(s => s.defect), burns };
 }
 
 // Block tridiagonal symmetric solve: D (diagonal blocks), U (super-diagonal blocks, sub = U^T), b (vectors).
@@ -82,7 +91,7 @@ export function blockTridiagonalSolve(D, U, b) {
   }
   return x;
 }
-const identity = () => Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (_, j) => +(i === j)));
+const identityN = n => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => +(i === j)));
 const transpose = A => A[0].map((_, j) => A.map(r => r[j]));
 const matmul = (A, B) => A.map(r => B[0].map((_, j) => r.reduce((s, v, k) => s + v * B[k][j], 0)));
 const mulT = (A, B) => A.map(r => B.map(q => r.reduce((s, v, k) => s + v * q[k], 0)));
