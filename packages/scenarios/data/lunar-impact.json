@@ -1,0 +1,74 @@
+{
+  "signature": {
+    "source": "NASA/JPL Three-Body Periodic Orbits API",
+    "version": "1.0"
+  },
+  "system": {
+    "mass_ratio": "1.215058560962404e-02",
+    "L2": [
+      "1.15568216544488",
+      "0.0",
+      "0.0"
+    ],
+    "L4": [
+      "0.487849414390376",
+      "0.866025403784439",
+      "0.0"
+    ],
+    "radius_secondary": 1737.1,
+    "L5": [
+      "0.487849414390376",
+      "-0.866025403784439",
+      "0.0"
+    ],
+    "name": "Earth-Moon",
+    "L3": [
+      "-1.00506264581028",
+      "0.0",
+      "0.0"
+    ],
+    "L1": [
+      "0.836915125772357",
+      "0.0",
+      "0.0"
+    ],
+    "lunit": 389703.264829278,
+    "tunit": 382981.289129055
+  },
+  "family": "halo",
+  "branch": "N",
+  "libration_point": "1",
+  "fields": [
+    "x",
+    "y",
+    "z",
+    "vx",
+    "vy",
+    "vz",
+    "jacobi",
+    "period",
+    "stability"
+  ],
+  "data": [
+    [
+      " 6.3988256966853263e-01",
+      " 1.7410311403932153e-24",
+      " 7.5242374988235838e-01",
+      "-1.2703146255279772e-12",
+      " 3.5338473509131657e-01",
+      " 1.8792887147195585e-12",
+      2.29824404673966,
+      " 3.0098973854616915e+00",
+      130.44970639745
+    ]
+  ],
+  "count": 1,
+  "provenance": {
+    "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=halo&libr=1&branch=N&periodmin=3&periodmax=3.01",
+    "retrieved": "2026-11-08",
+    "source_file": "research/data/jpl-earth-moon-l1-halo.json",
+    "source_sha256": "c18f11090888e4939e94a9502053910028be4a7c294f7bf251eacf69b2f6f535",
+    "source_row": 0,
+    "note": "Single-row subset of archived response. Model metadata preserved."
+  }
+}

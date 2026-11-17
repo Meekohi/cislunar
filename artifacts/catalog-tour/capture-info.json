@@ -1,0 +1,123 @@
+{
+  "fps": 20,
+  "durationSeconds": 40,
+  "simulationSpeed": 300,
+  "epochUTC": "2026-11-08T21:00:00.000Z",
+  "endUTC": "2026-11-09T00:19:45.000Z",
+  "size": [
+    1200,
+    800
+  ],
+  "stages": [
+    {
+      "id": "leo",
+      "number": "01",
+      "name": "Low Earth orbit",
+      "count": "16,081",
+      "unit": "LEO objects",
+      "summary": "A crowded shell around Earth",
+      "detail": "Every dot is an object in the cached active catalog. Highlighted paths show three very different missions.",
+      "ids": [
+        "25544",
+        "20580",
+        "40697"
+      ],
+      "labels": [
+        "ISS · crewed station",
+        "Hubble · space telescope",
+        "Sentinel-2A · Earth imaging"
+      ],
+      "names": [
+        "ISS",
+        "Hubble",
+        "Sentinel-2A"
+      ],
+      "horizon": 3600,
+      "color": "#57dcb7",
+      "altitude": "Most orbits below 2,000 km"
+    },
+    {
+      "id": "meo",
+      "number": "02",
+      "name": "Medium Earth orbit",
+      "count": "179",
+      "unit": "MEO objects",
+      "summary": "The navigation constellations",
+      "detail": "Inclined orbital planes spread navigation satellites around the globe.",
+      "ids": [
+        "24876",
+        "37846",
+        "54377"
+      ],
+      "labels": [
+        "GPS · NAVSTAR 43",
+        "Galileo · GSAT0101",
+        "GLONASS · Cosmos 2564"
+      ],
+      "names": [
+        "GPS / NAVSTAR 43",
+        "Galileo / GSAT0101",
+        "GLONASS / Cosmos 2564"
+      ],
+      "horizon": 86400,
+      "color": "#e9bd69",
+      "altitude": "Navigation orbits ~19,000–23,000 km"
+    },
+    {
+      "id": "geo",
+      "number": "03",
+      "name": "Geosynchronous orbit",
+      "count": "589",
+      "unit": "GEO objects",
+      "summary": "A ring of weather and communications",
+      "detail": "A roughly one-day orbit matches Earth’s rotation. In this inertial view, the satellites keep moving.",
+      "ids": [
+        "51850",
+        "60133",
+        "41836"
+      ],
+      "labels": [
+        "GOES-18 · weather",
+        "GOES-19 · weather",
+        "Himawari-9 · weather"
+      ],
+      "names": [
+        "GOES-18",
+        "GOES-19",
+        "Himawari-9"
+      ],
+      "horizon": 86400,
+      "color": "#88adff",
+      "altitude": "Geostationary altitude ~35,786 km"
+    },
+    {
+      "id": "tess",
+      "number": "04",
+      "name": "Out toward the Moon",
+      "count": "TESS",
+      "unit": "Beyond the satellite rings",
+      "summary": "A highly elliptical lunar-resonant orbit",
+      "detail": "TESS completes about two orbits per lunar orbit. Its full predicted path reveals the scale of cislunar space.",
+      "ids": [],
+      "labels": [
+        "TESS · exoplanet survey",
+        "Moon · orbital reference"
+      ],
+      "names": [],
+      "horizon": 1209600,
+      "color": "#ffb291",
+      "altitude": "Earth–Moon distance ~384,400 km"
+    }
+  ],
+  "framesDir": "/tmp/cislunar-catalog-tour-frames",
+  "errors": [],
+  "snapshot": "2026-11-08T20:52:15.820Z",
+  "source": "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=JSON",
+  "count": 16896,
+  "counts": {
+    "LEO": 16081,
+    "MEO": 179,
+    "GEO": 589,
+    "HEO": 47
+  }
+}

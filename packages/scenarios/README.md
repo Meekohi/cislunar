@@ -1,0 +1,7 @@
+# @cislunar/scenarios
+
+Shared orbit catalog for the debug workbench and live orbit lab. Exports `PRESETS`, `getPreset(id)` and `defaultConfig(id)`. `@cislunar/scenarios/body-orbits` exports the constructed satellite presets and their reference normalization.
+
+The data and preset construction are separate from rendering and from the general-purpose dynamics core. See [seed provenance](data/README.md), [cycler reproduction](../../docs/08-cycler-preset.md), and [satellite seed definitions](../../docs/09-earth-and-lunar-satellite-presets.md). Published seeds preserve their original normalization; these original presets are used by the first debug workbench for reproduction.
+
+The live viewer imports `EARTH_MOON_SYSTEM`, `EARTH_MOON_PRESETS` and `getEarthMoonPreset(id)` from `@cislunar/scenarios/earth-moon`. This catalog contains nineteen Earth–Moon presets in one circular system with separation 384400 km and DE440 gravitational constants. It retains satellite seeds, reconstructs L4, and uses corrected periodic-family seeds from [the adaptation record](data/earth-moon-common-seeds.json). Sun–Earth is excluded. Original states, periods, normalizations and source citations are preserved in each preset's `provenance.adaptation` metadata. The source catalog is never mutated. See [the live model description](../live-viz/README.md) for numerical correction, export conventions and limitations.

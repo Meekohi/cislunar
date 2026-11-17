@@ -1,0 +1,25 @@
+{
+  "verified_on": "2026-11-08",
+  "source_files_checked": 19,
+  "source_checks": "SHA-256, byte count, PDF signature and JSON parsing passed",
+  "relative_markdown_links_checked": 59,
+  "source_bytes": 84323691,
+  "catalog_checks": [
+    {
+      "system": "earth-moon",
+      "rows": 66,
+      "maximum_collinear_equilibrium_residual": 3.1308289294429414e-14,
+      "maximum_difference_from_independent_bisection": 4.218847493575595e-15,
+      "maximum_initial_state_jacobi_difference": 5.329070518200751e-15
+    },
+    {
+      "system": "sun-earth",
+      "rows": 27,
+      "maximum_collinear_equilibrium_residual": 1.1591935744625914e-11,
+      "maximum_difference_from_independent_bisection": 1.305178187749334e-12,
+      "maximum_initial_state_jacobi_difference": 4.884981308350689e-15
+    }
+  ],
+  "scope": "Static source and equation consistency checks only. No trajectories were propagated; no tracking simulation or sensor performance was validated.",
+  "one_arcsecond_at_384400_km_transverse_km": 1.8636237901850563
+}

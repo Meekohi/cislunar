@@ -1,0 +1,549 @@
+{
+  "dro": {
+    "signature": {
+      "version": "1.0",
+      "source": "NASA/JPL Three-Body Periodic Orbits API"
+    },
+    "system": {
+      "L5": [
+        "0.487849414390376",
+        "-0.866025403784439",
+        "0.0"
+      ],
+      "L3": [
+        "-1.00506264581028",
+        "0.0",
+        "0.0"
+      ],
+      "tunit": 382981.289129055,
+      "mass_ratio": "1.215058560962404e-02",
+      "L2": [
+        "1.15568216544488",
+        "0.0",
+        "0.0"
+      ],
+      "radius_secondary": 1737.1,
+      "L1": [
+        "0.836915125772357",
+        "0.0",
+        "0.0"
+      ],
+      "name": "Earth-Moon",
+      "L4": [
+        "0.487849414390376",
+        "0.866025403784439",
+        "0.0"
+      ],
+      "lunit": 389703.264829278
+    },
+    "count": 1,
+    "family": "dro",
+    "filter": {
+      "periodunits": "TU",
+      "periodmin": "2.8",
+      "periodmax": "3.2"
+    },
+    "limits": {
+      "jacobi": [
+        1.5410005957354,
+        4.60286512908412
+      ],
+      "period": [
+        0.0351754446312133,
+        6.30521523275794
+      ],
+      "stability": [
+        1,
+        1.0002393302144
+      ]
+    },
+    "fields": [
+      "x",
+      "y",
+      "z",
+      "vx",
+      "vy",
+      "vz",
+      "jacobi",
+      "period",
+      "stability"
+    ],
+    "data": [
+      [
+        " 8.1594621808641732e-01",
+        "-4.3821821339286160e-23",
+        "-1.7745452409668300e-25",
+        "-8.7043085754969416e-13",
+        " 5.0784801175254590e-01",
+        "-2.2932111374618033e-25",
+        2.93505483187857,
+        " 3.0009937096102219e+00",
+        1.00000000020808
+      ]
+    ],
+    "provenance": {
+      "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=dro&periodmin=2.8&periodmax=3.2",
+      "retrieved": "2026-11-08",
+      "source_file": "research/data/expanded-orbits/jpl-dro.json",
+      "source_sha256": "4a0884cffbf5cb04f7c072177dcece5f5fbe46b498a286c09e900ca7b008f213",
+      "source_row": 55,
+      "note": "Single representative from this family; full response archived for reproduction."
+    }
+  },
+  "nrho": {
+    "signature": {
+      "source": "NASA/JPL Three-Body Periodic Orbits API",
+      "version": "1.0"
+    },
+    "system": {
+      "L3": [
+        "-1.00506264581028",
+        "0.0",
+        "0.0"
+      ],
+      "L2": [
+        "1.15568216544488",
+        "0.0",
+        "0.0"
+      ],
+      "name": "Earth-Moon",
+      "L4": [
+        "0.487849414390376",
+        "0.866025403784439",
+        "0.0"
+      ],
+      "tunit": 382981.289129055,
+      "mass_ratio": "1.215058560962404e-02",
+      "lunit": 389703.264829278,
+      "L5": [
+        "0.487849414390376",
+        "-0.866025403784439",
+        "0.0"
+      ],
+      "L1": [
+        "0.836915125772357",
+        "0.0",
+        "0.0"
+      ],
+      "radius_secondary": 1737.1
+    },
+    "count": 1,
+    "family": "halo",
+    "branch": "S",
+    "libration_point": "2",
+    "filter": {
+      "periodmax": "1.55",
+      "periodunits": "TU",
+      "periodmin": "1.45"
+    },
+    "limits": {
+      "period": [
+        0.719170701817174,
+        3.41553080656285
+      ],
+      "jacobi": [
+        3.01517767456737,
+        3.15844451715308
+      ],
+      "stability": [
+        1,
+        606.112486635999
+      ]
+    },
+    "fields": [
+      "x",
+      "y",
+      "z",
+      "vx",
+      "vy",
+      "vz",
+      "jacobi",
+      "period",
+      "stability"
+    ],
+    "data": [
+      [
+        " 1.0211761286904979e+00",
+        "-3.1703217185939303e-27",
+        "-1.8150768790835189e-01",
+        "-1.1173752775335374e-13",
+        "-1.0140741960410689e-01",
+        "-1.6762773977381173e-12",
+        3.04734899724845,
+        " 1.4999655021107559e+00",
+        1.299137772754
+      ]
+    ],
+    "provenance": {
+      "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=halo&libr=2&branch=S&periodmin=1.45&periodmax=1.55",
+      "retrieved": "2026-11-08",
+      "source_file": "research/data/expanded-orbits/jpl-nrho.json",
+      "source_sha256": "c61221b84101b90a70acff1bb2e05e96151960c2acc6e2b858ed58314484bc71",
+      "source_row": 22,
+      "note": "Single representative from this family; full response archived for reproduction."
+    }
+  },
+  "butterfly": {
+    "signature": {
+      "source": "NASA/JPL Three-Body Periodic Orbits API",
+      "version": "1.0"
+    },
+    "system": {
+      "L5": [
+        "0.487849414390376",
+        "-0.866025403784439",
+        "0.0"
+      ],
+      "lunit": 389703.264829278,
+      "L1": [
+        "0.836915125772357",
+        "0.0",
+        "0.0"
+      ],
+      "radius_secondary": 1737.1,
+      "L2": [
+        "1.15568216544488",
+        "0.0",
+        "0.0"
+      ],
+      "L3": [
+        "-1.00506264581028",
+        "0.0",
+        "0.0"
+      ],
+      "name": "Earth-Moon",
+      "L4": [
+        "0.487849414390376",
+        "0.866025403784439",
+        "0.0"
+      ],
+      "tunit": 382981.289129055,
+      "mass_ratio": "1.215058560962404e-02"
+    },
+    "count": 1,
+    "family": "butterfly",
+    "branch": "N",
+    "filter": {
+      "periodmin": "3",
+      "periodunits": "TU",
+      "periodmax": "4"
+    },
+    "limits": {
+      "jacobi": [
+        2.74541236091503,
+        3.09106000718193
+      ],
+      "stability": [
+        1,
+        211.184678346281
+      ],
+      "period": [
+        2.7486551970632,
+        11.5552912057538
+      ]
+    },
+    "fields": [
+      "x",
+      "y",
+      "z",
+      "vx",
+      "vy",
+      "vz",
+      "jacobi",
+      "period",
+      "stability"
+    ],
+    "data": [
+      [
+        " 9.0856096858814761e-01",
+        " 3.2183262374592740e-26",
+        " 1.4738759559735651e-01",
+        "-3.9847503377714329e-14",
+        "-3.1253153538236843e-02",
+        "-5.0846618367034963e-14",
+        3.08857045037788,
+        " 3.4339137287251198e+00",
+        11.9768633213365
+      ]
+    ],
+    "provenance": {
+      "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=butterfly&branch=N&periodmin=3&periodmax=4",
+      "retrieved": "2026-11-08",
+      "source_file": "research/data/expanded-orbits/jpl-butterfly.json",
+      "source_sha256": "b9f6deaec7418eb9cdc3371c15b8f6f6a50245e430a0400fc8d8ba4c794a8a25",
+      "source_row": 261,
+      "note": "Single representative from this family; full response archived for reproduction."
+    }
+  },
+  "lyapunov": {
+    "signature": {
+      "source": "NASA/JPL Three-Body Periodic Orbits API",
+      "version": "1.0"
+    },
+    "system": {
+      "L4": [
+        "0.487849414390376",
+        "0.866025403784439",
+        "0.0"
+      ],
+      "L2": [
+        "1.15568216544488",
+        "0.0",
+        "0.0"
+      ],
+      "name": "Earth-Moon",
+      "L5": [
+        "0.487849414390376",
+        "-0.866025403784439",
+        "0.0"
+      ],
+      "L3": [
+        "-1.00506264581028",
+        "0.0",
+        "0.0"
+      ],
+      "L1": [
+        "0.836915125772357",
+        "0.0",
+        "0.0"
+      ],
+      "radius_secondary": 1737.1,
+      "tunit": 382981.289129055,
+      "mass_ratio": "1.215058560962404e-02",
+      "lunit": 389703.264829278
+    },
+    "count": 1,
+    "family": "lyapunov",
+    "libration_point": "1",
+    "filter": {
+      "periodunits": "TU",
+      "jacobimin": "3.16",
+      "jacobimax": "3.17"
+    },
+    "limits": {
+      "stability": [
+        53.6706822030544,
+        1337.71033450654
+      ],
+      "period": [
+        2.69157955679174,
+        7.4458490878531
+      ],
+      "jacobi": [
+        2.74151447391072,
+        3.18834111546061
+      ]
+    },
+    "fields": [
+      "x",
+      "y",
+      "z",
+      "vx",
+      "vy",
+      "vz",
+      "jacobi",
+      "period",
+      "stability"
+    ],
+    "data": [
+      [
+        " 8.2010161256350722e-01",
+        " 4.4454897998034299e-29",
+        " 7.6233982485572565e-33",
+        " 1.2521550696609503e-15",
+        " 1.6137549226669026e-01",
+        "-1.9313254634575102e-32",
+        3.16531033249846,
+        " 2.7788211378972965e+00",
+        1086.24991931627
+      ]
+    ],
+    "provenance": {
+      "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=lyapunov&libr=1&jacobimin=3.16&jacobimax=3.17",
+      "retrieved": "2026-11-08",
+      "source_file": "research/data/expanded-orbits/jpl-lyapunov.json",
+      "source_sha256": "0a09f6ddbdf98b29881b6ad53c1bf1f0b544072f074d9bb8acef21bf8f2c05b0",
+      "source_row": 32,
+      "note": "Single representative from this family; full response archived for reproduction."
+    }
+  },
+  "vertical": {
+    "signature": {
+      "source": "NASA/JPL Three-Body Periodic Orbits API",
+      "version": "1.0"
+    },
+    "system": {
+      "L2": [
+        "1.15568216544488",
+        "0.0",
+        "0.0"
+      ],
+      "L1": [
+        "0.836915125772357",
+        "0.0",
+        "0.0"
+      ],
+      "name": "Earth-Moon",
+      "L4": [
+        "0.487849414390376",
+        "0.866025403784439",
+        "0.0"
+      ],
+      "mass_ratio": "1.215058560962404e-02",
+      "radius_secondary": 1737.1,
+      "tunit": 382981.289129055,
+      "L5": [
+        "0.487849414390376",
+        "-0.866025403784439",
+        "0.0"
+      ],
+      "L3": [
+        "-1.00506264581028",
+        "0.0",
+        "0.0"
+      ],
+      "lunit": 389703.264829278
+    },
+    "count": 1,
+    "family": "vertical",
+    "libration_point": "2",
+    "filter": {
+      "periodunits": "TU",
+      "jacobimin": "2.84",
+      "jacobimax": "2.86"
+    },
+    "limits": {
+      "period": [
+        4.98402424692283,
+        6.29757554761238
+      ],
+      "stability": [
+        1.00012771197327,
+        241.799861996432
+      ],
+      "jacobi": [
+        -1.12659856102396,
+        2.89800645628467
+      ]
+    },
+    "fields": [
+      "x",
+      "y",
+      "z",
+      "vx",
+      "vy",
+      "vz",
+      "jacobi",
+      "period",
+      "stability"
+    ],
+    "data": [
+      [
+        " 1.1052270145983325e+00",
+        "-1.9624440285990565e-23",
+        " 9.3170661473954015e-14",
+        "-1.6224689279061126e-13",
+        "-2.7121683027374133e-01",
+        " 5.2232805326040677e-01",
+        2.8503325595466,
+        " 5.2802727134093788e+00",
+        167.945357616455
+      ]
+    ],
+    "provenance": {
+      "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=vertical&libr=2&jacobimin=2.84&jacobimax=2.86",
+      "retrieved": "2026-11-08",
+      "source_file": "research/data/expanded-orbits/jpl-vertical.json",
+      "source_sha256": "c6aea3d5d7c0f663c986f8cd595f8a356b1ba6a700fe151ccf8c5753af182d13",
+      "source_row": 32,
+      "note": "Single representative from this family; full response archived for reproduction."
+    }
+  },
+  "resonant": {
+    "signature": {
+      "version": "1.0",
+      "source": "NASA/JPL Three-Body Periodic Orbits API"
+    },
+    "system": {
+      "mass_ratio": "1.215058560962404e-02",
+      "name": "Earth-Moon",
+      "tunit": 382981.289129055,
+      "L5": [
+        "0.487849414390376",
+        "-0.866025403784439",
+        "0.0"
+      ],
+      "lunit": 389703.264829278,
+      "L4": [
+        "0.487849414390376",
+        "0.866025403784439",
+        "0.0"
+      ],
+      "radius_secondary": 1737.1,
+      "L3": [
+        "-1.00506264581028",
+        "0.0",
+        "0.0"
+      ],
+      "L1": [
+        "0.836915125772357",
+        "0.0",
+        "0.0"
+      ],
+      "L2": [
+        "1.15568216544488",
+        "0.0",
+        "0.0"
+      ]
+    },
+    "count": 1,
+    "family": "resonant",
+    "branch": "21",
+    "limits": {
+      "jacobi": [
+        2.39332373938576,
+        3.17219461865408
+      ],
+      "stability": [
+        1,
+        1.00003161032398
+      ],
+      "period": [
+        5.88685047723369,
+        6.29646313540809
+      ]
+    },
+    "fields": [
+      "x",
+      "y",
+      "z",
+      "vx",
+      "vy",
+      "vz",
+      "jacobi",
+      "period",
+      "stability"
+    ],
+    "data": [
+      [
+        " 2.2761909906230413e-01",
+        " 2.7801959207894348e-20",
+        "-3.1104074123738147e-21",
+        "-2.7600798702110393e-13",
+        " 2.3407278832066125e+00",
+        " 1.2578561950354618e-20",
+        2.84475490196547,
+        " 6.2656874757717409e+00",
+        1.00000000016905
+      ]
+    ],
+    "provenance": {
+      "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=resonant&branch=21",
+      "retrieved": "2026-11-08",
+      "source_file": "research/data/expanded-orbits/jpl-resonant.json",
+      "source_sha256": "1995de21e1bbc99ba98b6afd496bec134a5514d01ee4da53ec635be590b609ac",
+      "source_row": 3733,
+      "note": "Single representative from this family; full response archived for reproduction."
+    }
+  }
+}

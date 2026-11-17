@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b111b" />
+    <meta name="description" content="Local cislunar dynamics workbench: inspect propagated orbits, frames, events, and numerical diagnostics." />
+    <title>Cislunar / Dynamics Lab</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='6' fill='%237fe2c5'/%3E%3Cellipse cx='20' cy='20' rx='18' ry='10' fill='none' stroke='%237fe2c5' stroke-width='2' transform='rotate(-35 20 20)'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Cislunar Dynamics Lab home"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="5"/><ellipse cx="20" cy="20" rx="18" ry="9" transform="rotate(-35 20 20)"/></svg><strong>CISLUNAR</strong><span class="brand-divider">/</span><span>Dynamics Lab</span></a>
+        <div class="header-right"><span class="model-tag">CR3BP</span><span class="local-tag"><i></i> LOCAL WORKBENCH</span></div>
+      </header>
+      <main class="workspace">
+        <aside class="setup panel" aria-label="Simulation setup">
+          <div class="panel-heading"><span class="eyebrow">01 / CONFIGURATION</span><span class="version">v0.1</span></div>
+          <h1>Explore the dynamics.</h1><p class="intro">Propagate an orbit. Inspect the geometry. Check the numerics.</p>
+          <form id="scenario-form">
+            <label for="preset">Trajectory preset</label><select id="preset" name="preset"></select>
+            <p id="preset-note" class="hint preset-note"></p>
+            <div class="section-heading"><h2>Initial state</h2><button id="reset-state" class="text-button" type="button">Reset seed ↺</button></div>
+            <p class="hint">Barycentric rotating frame · DU, DU/TU</p>
+            <div class="state-inputs">
+              <label>x<input name="x" id="state-x" type="number" step="any" required /></label>
+              <label>y<input name="y" id="state-y" type="number" step="any" required /></label>
+              <label>z<input name="z" id="state-z" type="number" step="any" required /></label>
+              <label>vₓ<input name="vx" id="state-vx" type="number" step="any" required /></label>
+              <label>vᵧ<input name="vy" id="state-vy" type="number" step="any" required /></label>
+              <label>v_z<input name="vz" id="state-vz" type="number" step="any" required /></label>
+            </div>
+            <div class="parameter-row"><label for="duration">Segment duration <span>TU</span><input id="duration" type="number" min="0.001" max="50" step="any" required /></label><label for="tolerance">Relative tolerance<select id="tolerance"><option value="1e-8">10⁻⁸</option><option value="1e-10">10⁻¹⁰</option><option value="1e-11" selected>10⁻¹¹</option><option value="1e-12">10⁻¹²</option></select></label></div>
+            <p id="duration-days" class="hint"></p>
+            <button class="primary-button" id="propagate" type="submit"><span>Propagate trajectory</span><span aria-hidden="true">↗</span></button>
+            <button id="cancel" type="button" class="secondary-button" hidden>Cancel propagation</button>
+            <p id="run-message" class="run-message" role="status" aria-live="polite">Preparing initial trajectory…</p>
+          </form>
+          <details class="model-details"><summary>Model & conventions</summary><p>Spatial circular restricted three-body problem. The third massive body is omitted in each system.</p><p>DU is the selected model’s distance unit; TU is 1/n, not the primary period. The primary period is 2π TU.</p><p>Inertial axes align with the rotating axes at t=0. No real epoch or ICRF alignment is implied. Body surfaces are drawn to scale; locator dots and spacecraft markers are enlarged.</p><p id="system-units"></p><a id="source-link" href="https://ssd-api.jpl.nasa.gov/doc/periodic_orbits.html" target="_blank" rel="noreferrer">Open seed source ↗</a></details>
+          <div class="core-note"><span class="core-dot"></span><div><strong>One shared dynamics core</strong><span>@cislunar/dynamics · worker propagation</span></div></div>
+        </aside>
+        <section class="center-column" aria-label="Orbit visualization">
+          <div class="viewport panel">
+            <div class="viewport-header"><div><span class="eyebrow">02 / ORBIT VIEW</span><h2 id="orbit-title">Earth–Moon · L1 halo</h2></div><span class="status-badge" id="trajectory-status">INITIALIZING</span></div>
+            <div class="view-toolbar"><div class="segmented" role="group" aria-label="Reference frame"><button data-frame="rotating" aria-pressed="true">Rotating</button><button data-frame="inertial" aria-pressed="false">Inertial</button></div><div class="camera-buttons" role="group" aria-label="Camera view"><button data-camera="3d" aria-pressed="true">3D</button><button data-camera="xy" aria-pressed="false">XY</button><button data-camera="xz" aria-pressed="false">XZ</button><button data-camera="yz" aria-pressed="false">YZ</button></div></div>
+            <div id="scene" aria-label="Interactive three-dimensional trajectory; drag to orbit, scroll to zoom" role="img"><div id="scene-labels" aria-hidden="true"></div><div id="scene-error" role="alert" hidden></div></div>
+            <div class="viewport-bottom"><div class="legend"><span class="age-legend" title="Completed trajectory fills in green: older dark green, newer mint."><i></i>Older → newer</span><span class="projected-legend" title="Projected path: translucent grey fading to invisible farther ahead."><i></i>Projected</span><span><i class="amber"></i>Lagrange points</span></div><div class="focus-buttons"><button id="fit-orbit" title="Fit trajectory and nearby body">Fit orbit</button><button id="fit-system" title="Show both bodies and all five Lagrange points">System</button></div></div>
+            <p class="scene-caption" id="scene-caption">Drag to orbit · scroll to zoom · right-drag to pan</p>
+          </div>
+          <div class="transport panel"><div class="transport-row"><button id="play" class="play-button" aria-label="Play trajectory" disabled>▶</button><button id="restart" class="icon-button" aria-label="Restart playback from zero" disabled>↤</button><div class="time-readout"><strong id="elapsed">0.000 TU</strong><span id="elapsed-days">0.000 days elapsed</span></div><label class="speed-label" for="speed">Playback<select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="4">4×</option><option value="16">16×</option></select></label></div><input id="timeline" type="range" min="0" max="1600" value="0" step="1" aria-label="Trajectory time" disabled /><div class="timeline-labels"><span id="timeline-start">0 TU</span><span id="timeline-end">— TU</span></div><div class="continuous-control"><label for="continuous"><input id="continuous" type="checkbox" checked /> Keep propagating</label><span>1× = one segment / 24 s</span></div><p id="stream-status" class="hint" role="status" aria-live="polite"></p></div>
+          <div class="plot-panel panel"><div class="plot-heading"><div><span class="eyebrow">INTEGRATION HEALTH</span><h2>Jacobi constant drift</h2></div><strong id="max-drift">—</strong></div><svg id="drift-plot" role="img" aria-label="Jacobi error over propagation time" viewBox="0 0 700 110" preserveAspectRatio="none"></svg><p class="hint">C(t) − C(0) · rotating-frame invariant · max drift since t=0 · not a global error bound</p></div>
+        </section>
+        <aside class="diagnostics panel" aria-label="Numerical diagnostics">
+          <span class="eyebrow">03 / TELEMETRY</span><h2>State inspector</h2><p class="hint" id="inspector-frame">Rotating frame · DU & DU/TU</p>
+          <div class="current-state"><div><span>x</span><output id="current-x">—</output></div><div><span>y</span><output id="current-y">—</output></div><div><span>z</span><output id="current-z">—</output></div><div><span>vₓ</span><output id="current-vx">—</output></div><div><span>vᵧ</span><output id="current-vy">—</output></div><div><span>v_z</span><output id="current-vz">—</output></div></div>
+          <div class="range-readout"><span id="range-name">Altitude above Moon</span><strong id="altitude">— <small>km</small></strong><span id="current-drift">ΔC —</span></div>
+          <div class="section-heading"><h2>Solver report</h2><span class="small-tag">DP5(4)</span></div>
+          <dl class="solver-report"><div><dt>Accepted steps</dt><dd id="accepted-steps">—</dd></div><div><dt>Rejected steps</dt><dd id="rejected-steps">—</dd></div><div><dt>Force evaluations</dt><dd id="evaluations">—</dd></div><div><dt>Worker compute</dt><dd id="compute-time">—</dd></div><div><dt>Computed segments</dt><dd id="segment-count">—</dd></div><div><dt>History samples</dt><dd id="sample-count">—</dd></div><div><dt>Initial Jacobi C</dt><dd id="jacobi">—</dd></div><div><dt>End/start position offset</dt><dd id="closure">—</dd></div></dl>
+          <p class="hint">Endpoint offset is measured in the rotating frame. It is a closure check only for a full periodic orbit.</p>
+          <div class="section-heading"><h2>Events</h2><span id="event-count" class="small-tag">0</span></div><div id="event-list" class="event-list">No surface events.</div>
+          <button id="export" class="secondary-button" disabled>Export trajectory JSON <span>↓</span></button><p class="hint">Selected frame, full history, initial conditions, solver settings & source provenance.</p>
+        </aside>
+      </main>
+      <footer><span>NUMERICAL TRAJECTORIES / IDEALIZED DYNAMICS</span><span>Independent rendering. Shared physics.</span></footer>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

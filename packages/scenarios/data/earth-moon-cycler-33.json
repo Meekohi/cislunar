@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "authors": [
+      "Shane D. Ross",
+      "Michael Roberts-Tsoukkas"
+    ],
+    "title": "Stable Families of Ballistic Prograde Cyclers in the Restricted Three-Body Problem",
+    "url": "https://arxiv.org/pdf/2606.29189v1#page=4",
+    "table": "Table I, Earth-Moon (3,3) row",
+    "retrieved": "2026-11-08",
+    "source_file": "research/papers/ross-2026-stable-ballistic-cyclers.pdf",
+    "source_sha256": "0cef5b447702b3d5a2b6d8cd2d9929572262aedb5e1424e8cf885f83dfcdbb75"
+  },
+  "published": {
+    "mu": 0.012150584270572,
+    "k1": 3,
+    "k2": 3,
+    "x0": -0.322477620583087,
+    "jacobi": 3.183379082910527,
+    "periodTU": 19.503763587070285,
+    "planarStabilityIndex": 0.9855,
+    "verticalStabilityIndex": 0.6207
+  },
+  "normalization": {
+    "lengthKm": 384400,
+    "primaryPeriodDays": 27.321661,
+    "primaryRadiusKm": 6378.1363,
+    "secondaryRadiusKm": 1740,
+    "url": "https://ross.aoe.vt.edu/papers/ross-roberts-tsoukkas-2025-AAS-25-621.pdf",
+    "source_file": "research/papers/ross-2025-prograde-earth-moon-cyclers.pdf",
+    "source_sha256": "34cd489e920c0630428ccf8dc0becf61bf128d91339d447648007d1058b945ff",
+    "note": "Length and sidereal period from 2025 paper p.3; Moon collision radius from p.10. Earth radius is the existing viewer spherical proxy, not a cycler fit parameter."
+  },
+  "construction": "At y=z=vx=vz=0, derive vy=-sqrt(x0^2+2*((1-mu)/abs(x0+mu)+mu/abs(x0-1+mu))-C). Negative sign selects the prograde Earth-side crossing. No differential correction or fitted adjustment.",
+  "defaultRtol": 1e-12,
+  "limitations": "Planar ballistic orbit in circular Earth-Moon CR3BP; no Sun, lunar eccentricity, maneuvers, epoch, or real-world stability guarantee. Published stability indices are source claims, not independently recomputed here."
+}

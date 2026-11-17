@@ -1,0 +1,14 @@
+{
+  "name": "@cislunar/scenarios",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/presets.js",
+    "./body-orbits": "./src/body-orbits.js",
+    "./earth-moon": "./src/earth-moon.js"
+  },
+  "dependencies": {
+    "@cislunar/dynamics": "0.1.0"
+  }
+}

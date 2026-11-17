@@ -1,0 +1,15 @@
+{
+  "name": "@cislunar/dynamics",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Renderer-independent cislunar dynamics and adaptive trajectory propagation",
+  "exports": { ".": "./src/index.js" },
+  "files": ["src", "README.md", "NOTICE.md"],
+  "sideEffects": false,
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:coverage": "node --experimental-test-coverage --test test/*.test.js",
+    "example": "node examples/halo.js"
+  },
+  "engines": { "node": ">=22" }
+}

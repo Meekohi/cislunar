@@ -1,0 +1,6 @@
+{
+  "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=halo&libr=1&branch=N&jacobimin=3.17&jacobimax=3.171",
+  "retrieved": "2026-11-08",
+  "sha256": "17e5208101c1cbd38fe16dfe34493ca73c2772ce262fd22da9223880fefdffff",
+  "note": "Raw JPL response, filtered by Jacobi constant; original research period filter intersects lunar surface."
+}

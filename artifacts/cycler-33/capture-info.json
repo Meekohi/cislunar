@@ -1,0 +1,22 @@
+{
+  "periodTU": 19.50376413417416,
+  "periodDays": 84.694703396209,
+  "frame": "Earth–Moon rotating",
+  "fps": 20,
+  "motionSeconds": 24,
+  "size": [
+    1200,
+    850
+  ],
+  "errors": [],
+  "solver": {
+    "available": 24.504409211317864,
+    "error": null,
+    "maxJacobiError": 1.014699435586408e-11,
+    "stats": {
+      "acceptedSteps": 7771,
+      "rejectedSteps": 0,
+      "evaluations": 46627
+    }
+  }
+}

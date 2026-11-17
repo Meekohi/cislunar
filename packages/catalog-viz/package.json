@@ -1,0 +1,24 @@
+{
+  "name": "@cislunar/catalog-viz",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5175 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4175 --strictPort",
+    "test:browser": "playwright test",
+    "data:refresh": "node scripts/refresh-data.js"
+  },
+  "dependencies": {
+    "@cislunar/catalog": "0.1.0",
+    "@cislunar/dynamics": "0.1.0",
+    "three": "0.187.0",
+    "@cislunar/view-controls": "0.1.0",
+    "@cislunar/app-shell": "0.1.0"
+  },
+  "devDependencies": {
+    "vite": "8.3.6",
+    "@playwright/test": "1.65.0"
+  }
+}

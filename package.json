@@ -1,0 +1,30 @@
+{
+  "name": "cislunar",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "test:coverage": "npm run test:coverage --workspace @cislunar/dynamics",
+    "example": "npm run example --workspace @cislunar/dynamics",
+    "dev": "npm run dev --workspace @cislunar/debug-viz",
+    "build": "npm run build --workspace @cislunar/debug-viz",
+    "preview": "npm run preview --workspace @cislunar/debug-viz",
+    "test:browser": "npm run test:browser --workspace @cislunar/debug-viz",
+    "dev:live": "npm run dev --workspace @cislunar/live-viz",
+    "build:live": "npm run build --workspace @cislunar/live-viz",
+    "preview:live": "npm run preview --workspace @cislunar/live-viz",
+    "test:browser:live": "npm run test:browser --workspace @cislunar/live-viz",
+    "dev:catalog": "npm run dev --workspace @cislunar/catalog-viz",
+    "build:catalog": "npm run build --workspace @cislunar/catalog-viz",
+    "preview:catalog": "npm run preview --workspace @cislunar/catalog-viz",
+    "test:browser:catalog": "npm run test:browser --workspace @cislunar/catalog-viz",
+    "data:refresh:catalog": "npm run data:refresh --workspace @cislunar/catalog-viz",
+    "export:website": "node scripts/export-website.mjs"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

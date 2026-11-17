@@ -1,0 +1,461 @@
+{
+  "source": "Independent Python sgp4 2.27 + Astropy 8.0.2 TEME -> GCRS, bundled IERS 2026-11-02; auto_download=False",
+  "fixtures": [
+    {
+      "record": {
+        "OBJECT_NAME": "ISS (ZARYA)",
+        "OBJECT_ID": "1998-067A",
+        "EPOCH": "2026-11-08T04:12:35.430048",
+        "MEAN_MOTION": 15.49256954,
+        "ECCENTRICITY": 0.0007219,
+        "INCLINATION": 51.632,
+        "RA_OF_ASC_NODE": 307.5621,
+        "ARG_OF_PERICENTER": 1.6306,
+        "MEAN_ANOMALY": 358.4705,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 25544,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 59407,
+        "BSTAR": 0.00023266166,
+        "MEAN_MOTION_DOT": 0.00012511,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794103955430,
+      "teme": [
+        -4301.972218092608,
+        -1119.352579999411,
+        -5149.807181683385,
+        3.577806840955479,
+        -6.57952292817805,
+        -1.5524342771234587
+      ],
+      "gcrs": [
+        -4322.1157650949035,
+        -1093.6478991579563,
+        -5138.4510076379265,
+        3.5341468842316317,
+        -6.600933654769278,
+        -1.5615235508339538
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "ISS (ZARYA)",
+        "OBJECT_ID": "1998-067A",
+        "EPOCH": "2026-11-08T04:12:35.430048",
+        "MEAN_MOTION": 15.49256954,
+        "ECCENTRICITY": 0.0007219,
+        "INCLINATION": 51.632,
+        "RA_OF_ASC_NODE": 307.5621,
+        "ARG_OF_PERICENTER": 1.6306,
+        "MEAN_ANOMALY": 358.4705,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 25544,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 59407,
+        "BSTAR": 0.00023266166,
+        "MEAN_MOTION_DOT": 0.00012511,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794111155430,
+      "teme": [
+        4141.0775370854235,
+        -5384.660877530327,
+        0.0017639337110752365,
+        3.7662547687288,
+        2.9049743688900485,
+        6.012291906305696
+      ],
+      "gcrs": [
+        4108.654187042609,
+        -5409.431007659168,
+        -10.624445162593029,
+        3.7993958173310602,
+        2.882478961090783,
+        6.0022587966821135
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "ISS (ZARYA)",
+        "OBJECT_ID": "1998-067A",
+        "EPOCH": "2026-11-08T04:12:35.430048",
+        "MEAN_MOTION": 15.49256954,
+        "ECCENTRICITY": 0.0007219,
+        "INCLINATION": 51.632,
+        "RA_OF_ASC_NODE": 307.5621,
+        "ARG_OF_PERICENTER": 1.6306,
+        "MEAN_ANOMALY": 358.4705,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 25544,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 59407,
+        "BSTAR": 0.00023266166,
+        "MEAN_MOTION_DOT": 0.00012511,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794118355430,
+      "teme": [
+        2160.9541236393707,
+        3884.176770854138,
+        5134.831028678541,
+        -5.459583362019446,
+        5.138348742153586,
+        -1.5782882964435099
+      ],
+      "gcrs": [
+        2197.7073078120648,
+        3871.278019246655,
+        5128.969749538786,
+        -5.432752344741857,
+        5.17099572243751,
+        -1.5641855989715623
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "ISS (ZARYA)",
+        "OBJECT_ID": "1998-067A",
+        "EPOCH": "2026-11-08T04:12:35.430048",
+        "MEAN_MOTION": 15.49256954,
+        "ECCENTRICITY": 0.0007219,
+        "INCLINATION": 51.632,
+        "RA_OF_ASC_NODE": 307.5621,
+        "ARG_OF_PERICENTER": 1.6306,
+        "MEAN_ANOMALY": 358.4705,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 25544,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 59407,
+        "BSTAR": 0.00023266166,
+        "MEAN_MOTION_DOT": 0.00012511,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794197555430,
+      "teme": [
+        -3743.786072488183,
+        5678.662403419778,
+        -117.68246316856808,
+        -3.912534555117596,
+        -2.695559036819033,
+        -6.0022107467507775
+      ],
+      "gcrs": [
+        -3709.9111551487213,
+        5701.040411304146,
+        -108.10855788196807,
+        -3.944391618395457,
+        -2.6721841975268035,
+        -5.991803109794446
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "NAVSTAR 43 (USA 132)",
+        "OBJECT_ID": "1997-035A",
+        "EPOCH": "2026-11-07T19:01:10.481952",
+        "MEAN_MOTION": 2.00564752,
+        "ECCENTRICITY": 0.01067298,
+        "INCLINATION": 56.0819,
+        "RA_OF_ASC_NODE": 92.9612,
+        "ARG_OF_PERICENTER": 59.515,
+        "MEAN_ANOMALY": 301.5126,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 24876,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 21483,
+        "BSTAR": 0,
+        "MEAN_MOTION_DOT": -2e-08,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794070870481,
+      "teme": [
+        12233.185326304594,
+        13927.003106710908,
+        -19221.272173945672,
+        -1.2563366808275223,
+        3.264379434908754,
+        1.616009207351557
+      ],
+      "gcrs": [
+        12266.109140533994,
+        13852.737707256418,
+        -19253.928620242994,
+        -1.2324675610543636,
+        3.271911385714702,
+        1.61915414530813
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "NAVSTAR 43 (USA 132)",
+        "OBJECT_ID": "1997-035A",
+        "EPOCH": "2026-11-07T19:01:10.481952",
+        "MEAN_MOTION": 2.00564752,
+        "ECCENTRICITY": 0.01067298,
+        "INCLINATION": 56.0819,
+        "RA_OF_ASC_NODE": 92.9612,
+        "ARG_OF_PERICENTER": 59.515,
+        "MEAN_ANOMALY": 301.5126,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 24876,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 21483,
+        "BSTAR": 0,
+        "MEAN_MOTION_DOT": -2e-08,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794078070481,
+      "teme": [
+        -1354.233245061487,
+        26379.91894202938,
+        -0.008567898031229797,
+        -2.169460407946588,
+        -0.1478991168236795,
+        3.2319297669980975
+      ],
+      "gcrs": [
+        -1195.8012037798749,
+        26387.57520042426,
+        2.364981418899376,
+        -2.161820526322117,
+        -0.1347756837531051,
+        3.237617953618703
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "NAVSTAR 43 (USA 132)",
+        "OBJECT_ID": "1997-035A",
+        "EPOCH": "2026-11-07T19:01:10.481952",
+        "MEAN_MOTION": 2.00564752,
+        "ECCENTRICITY": 0.01067298,
+        "INCLINATION": 56.0819,
+        "RA_OF_ASC_NODE": 92.9612,
+        "ARG_OF_PERICENTER": 59.515,
+        "MEAN_ANOMALY": 301.5126,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 24876,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 21483,
+        "BSTAR": 0,
+        "MEAN_MOTION_DOT": -2e-08,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794085270481,
+      "teme": [
+        -13489.65207756467,
+        11953.006370408988,
+        19114.454499685977,
+        -0.8738454383115059,
+        -3.4830488887219486,
+        1.5624257332909712
+      ],
+      "gcrs": [
+        -13367.427576950731,
+        12034.347139872192,
+        19149.25100826074,
+        -0.8906411979805853,
+        -3.4776935563859297,
+        1.5648690773632552
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "NAVSTAR 43 (USA 132)",
+        "OBJECT_ID": "1997-035A",
+        "EPOCH": "2026-11-07T19:01:10.481952",
+        "MEAN_MOTION": 2.00564752,
+        "ECCENTRICITY": 0.01067298,
+        "INCLINATION": 56.0819,
+        "RA_OF_ASC_NODE": 92.9612,
+        "ARG_OF_PERICENTER": 59.515,
+        "MEAN_ANOMALY": 301.5126,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 24876,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 21483,
+        "BSTAR": 0,
+        "MEAN_MOTION_DOT": -2e-08,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794164470481,
+      "teme": [
+        -1869.2086112461484,
+        26327.57035557778,
+        795.2245278910427,
+        -2.16087461937963,
+        -0.2867922640930674,
+        3.2299028627580686
+      ],
+      "gcrs": [
+        -1708.9766819203253,
+        26338.34368242612,
+        798.9583700491372,
+        -2.1540737165507835,
+        -0.27371773062986904,
+        3.2355751193482547
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "TDRS 3",
+        "OBJECT_ID": "1988-091B",
+        "EPOCH": "2026-11-08T02:33:58.463424",
+        "MEAN_MOTION": 1.00272775,
+        "ECCENTRICITY": 0.00416026,
+        "INCLINATION": 12.4951,
+        "RA_OF_ASC_NODE": 340.049,
+        "ARG_OF_PERICENTER": 352.0843,
+        "MEAN_ANOMALY": 64.9267,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 19548,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 12683,
+        "BSTAR": 0,
+        "MEAN_MOTION_DOT": -3e-06,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794098038463,
+      "teme": [
+        41529.45536320461,
+        4861.7021369605745,
+        4162.213789689578,
+        -0.4035380040483465,
+        3.0005118654323986,
+        0.5940729028928303
+      ],
+      "gcrs": [
+        41568.67989856185,
+        4612.353734718701,
+        4053.008583847193,
+        -0.3839527712771087,
+        3.0028978331674807,
+        0.5949956953400033
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "TDRS 3",
+        "OBJECT_ID": "1988-091B",
+        "EPOCH": "2026-11-08T02:33:58.463424",
+        "MEAN_MOTION": 1.00272775,
+        "ECCENTRICITY": 0.00416026,
+        "INCLINATION": 12.4951,
+        "RA_OF_ASC_NODE": 340.049,
+        "ARG_OF_PERICENTER": 352.0843,
+        "MEAN_ANOMALY": 64.9267,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 19548,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 12683,
+        "BSTAR": 0,
+        "MEAN_MOTION_DOT": -3e-06,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794105238463,
+      "teme": [
+        33114.5055016113,
+        24817.611202397857,
+        7678.534966544908,
+        -1.8784244103839745,
+        2.414455070645137,
+        0.3601789785603146
+      ],
+      "gcrs": [
+        33282.97144109176,
+        24618.5337667324,
+        7590.507681954396,
+        -1.8629401870275615,
+        2.4257015496623353,
+        0.3649990576022901
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "TDRS 3",
+        "OBJECT_ID": "1988-091B",
+        "EPOCH": "2026-11-08T02:33:58.463424",
+        "MEAN_MOTION": 1.00272775,
+        "ECCENTRICITY": 0.00416026,
+        "INCLINATION": 12.4951,
+        "RA_OF_ASC_NODE": 340.049,
+        "ARG_OF_PERICENTER": 352.0843,
+        "MEAN_ANOMALY": 64.9267,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 19548,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 12683,
+        "BSTAR": 0,
+        "MEAN_MOTION_DOT": -3e-06,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794112438463,
+      "teme": [
+        15729.595638138633,
+        38058.14406384004,
+        9116.343002251244,
+        -2.838125082830543,
+        1.17979562430834,
+        0.030324359381072936
+      ],
+      "gcrs": [
+        15981.717863522934,
+        37963.264182018655,
+        9073.339243908995,
+        -2.83089968468812,
+        1.1968180767071317,
+        0.03771912430602242
+      ]
+    },
+    {
+      "record": {
+        "OBJECT_NAME": "TDRS 3",
+        "OBJECT_ID": "1988-091B",
+        "EPOCH": "2026-11-08T02:33:58.463424",
+        "MEAN_MOTION": 1.00272775,
+        "ECCENTRICITY": 0.00416026,
+        "INCLINATION": 12.4951,
+        "RA_OF_ASC_NODE": 340.049,
+        "ARG_OF_PERICENTER": 352.0843,
+        "MEAN_ANOMALY": 64.9267,
+        "EPHEMERIS_TYPE": 0,
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": 19548,
+        "ELEMENT_SET_NO": 999,
+        "REV_AT_EPOCH": 12683,
+        "BSTAR": 0,
+        "MEAN_MOTION_DOT": -3e-06,
+        "MEAN_MOTION_DDOT": 0
+      },
+      "time": 1794191638463,
+      "teme": [
+        32666.863440081368,
+        25382.88835667155,
+        7763.346655331984,
+        -1.9198674937388178,
+        2.382826533172896,
+        0.35040716702731844
+      ],
+      "gcrs": [
+        32838.97329098207,
+        25186.46844340285,
+        7676.4692518546535,
+        -1.904596380343719,
+        2.39432320846754,
+        0.3553387075980936
+      ]
+    }
+  ]
+}

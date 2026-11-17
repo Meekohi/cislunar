@@ -1,0 +1,74 @@
+{
+  "signature": {
+    "version": "1.0",
+    "source": "NASA/JPL Three-Body Periodic Orbits API"
+  },
+  "system": {
+    "lunit": 149597870.7,
+    "L5": [
+      "0.4999969458",
+      "-0.866025403784439",
+      "0.0"
+    ],
+    "L1": [
+      "0.989970922056916",
+      "0.0",
+      "0.0"
+    ],
+    "L2": [
+      "1.01009043578556",
+      "0.0",
+      "0.0"
+    ],
+    "mass_ratio": "3.054200000000000e-06",
+    "L4": [
+      "0.4999969458",
+      "0.866025403784439",
+      "0.0"
+    ],
+    "name": "Sun-Earth",
+    "L3": [
+      "-1.00000127258333",
+      "0.0",
+      "0.0"
+    ],
+    "radius_secondary": 6378,
+    "tunit": 5022635.34820215
+  },
+  "family": "halo",
+  "branch": "N",
+  "libration_point": "1",
+  "fields": [
+    "x",
+    "y",
+    "z",
+    "vx",
+    "vy",
+    "vz",
+    "jacobi",
+    "period",
+    "stability"
+  ],
+  "data": [
+    [
+      " 9.8965706103133322e-01",
+      "-8.2602729768155994e-23",
+      " 7.2639574793106560e-03",
+      " 8.6424088887320208e-14",
+      " 1.3553931548958616e-02",
+      "-4.6915346703301453e-15",
+      3.00055601091203,
+      " 3.0000315046864472e+00",
+      217.845182997404
+    ]
+  ],
+  "count": 1,
+  "provenance": {
+    "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=sun-earth&family=halo&libr=1&branch=N&periodmin=3&periodmax=3.01",
+    "retrieved": "2026-11-08",
+    "source_file": "research/data/jpl-sun-earth-l1-halo.json",
+    "source_sha256": "68cde060e2fb062f3252de39af2522b7d606a6deb40bd25e7fd0d73b128d9f1b",
+    "source_row": 0,
+    "note": "Single-row subset of archived response. Model metadata preserved."
+  }
+}

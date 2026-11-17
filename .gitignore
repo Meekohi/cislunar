@@ -1,0 +1,8 @@
+node_modules/
+coverage/
+*.tgz
+dist/
+test-results/
+playwright-report/
+__pycache__/
+*.pyc

@@ -1,0 +1,7 @@
+{
+  "name": "@cislunar/app-shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./navigation.js"
+}
