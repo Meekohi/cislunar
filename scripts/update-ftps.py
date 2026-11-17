@@ -37,7 +37,7 @@ def main():
     del password
     ftp.prot_p()
     home = ftp.pwd().rstrip('/')
-    web = home + '/public_html'
+    web = home + '/' + helpers.setting('FTPS_WEB_DIR')
     remote_backup = home + '/deployment_backups/cislunar/' + root.name
     manifest_path = root / 'update.json'
     try:

@@ -103,7 +103,7 @@ def main():
     del password
     ftp.prot_p()
     home = ftp.pwd().rstrip('/')
-    web = home + '/public_html'
+    web = home + '/' + setting('FTPS_WEB_DIR')
     try:
         original = fetch(ftp, web + '/index.html')
         manifest_path = root / 'deployment.json'
