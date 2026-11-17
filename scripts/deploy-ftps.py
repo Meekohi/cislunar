@@ -5,6 +5,7 @@ Passwords are prompted for, kept in memory, and never written to the deployment.
 """
 import ftplib
 import getpass
+import os
 import hashlib
 import io
 import json
@@ -14,6 +15,22 @@ import sys
 
 HOST = 'ftps-host.example'
 USER = 'ftps-user@example'
+ENV_FILE = Path(__file__).resolve().parent.parent / '.env'
+
+
+def hosting_password():
+    """FTPS_PASSWORD from the environment or the git-ignored .env, else a prompt.
+
+    The value is never printed or written anywhere by these scripts."""
+    value = os.environ.get('FTPS_PASSWORD', '')
+    if not value and ENV_FILE.exists():
+        if ENV_FILE.stat().st_mode & 0o077:
+            raise RuntimeError(f'{ENV_FILE} is readable by other users; run: chmod 600 {ENV_FILE}')
+        for line in ENV_FILE.read_text().splitlines():
+            key, sep, raw = line.strip().partition('=')
+            if sep and key.strip() == 'FTPS_PASSWORD':
+                value = raw.strip().strip('\'"')
+    return value or getpass.getpass('Hosting password: ')
 
 
 class SecureFTP(ftplib.FTP_TLS):
@@ -62,7 +79,7 @@ def main():
     if operation not in ('backup', 'publish-apps', 'publish-index'):
         raise ValueError('Unknown operation')
     root = Path(directory).resolve()
-    password = getpass.getpass('Hosting password: ')
+    password = hosting_password()
     ftp = SecureFTP(context=ssl.create_default_context(), timeout=30)
     ftp.connect(HOST, 21)
     ftp.login(USER, password)

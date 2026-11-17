@@ -30,7 +30,7 @@ def main():
     if operation not in ('backup', 'publish'):
         raise ValueError('Unknown operation')
     root = Path(directory).resolve()
-    password = getpass.getpass('Hosting password: ')
+    password = helpers.hosting_password()
     ftp = helpers.SecureFTP(context=ssl.create_default_context(), timeout=30)
     ftp.connect(helpers.HOST, 21)
     ftp.login(helpers.USER, password)
