@@ -2,7 +2,7 @@ import { json2satrec, sgp4 } from 'satellite.js';
 import { MakeTime, e_tilt, Rotation_EQD_EQJ } from 'astronomy-engine';
 import { createPointMassModel, GM, propagate } from '@cislunar/dynamics';
 export { unwrapSSC, parseSSCLocations, positionEphemeris, coveredState, pathWindow } from './missions.js';
-export { designatorPrefix, normalizeLaunch, parseLaunchList, mergeLaunches, launchTimes, supplementalForLaunches, padPosition, ascentModel, ascentProfile, ASCENT, durationSeconds, launchEvents, alignToVehicle, alignedState } from './launches.js';
+export { designatorPrefix, normalizeLaunch, parseLaunchList, mergeLaunches, launchTimes, supplementalForLaunches, padPosition, ascentModel, ascentProfile, ASCENT, durationSeconds, launchEvents, alignToVehicle, alignedState, orbitRaisingModel } from './launches.js';
 import { designatorPrefix, alignedState } from './launches.js';
 
 export const DAY = 86_400_000;

@@ -185,7 +185,12 @@ function ascentNote(launch,members,earliest){
   const when=real?'real SECO time from Launch Library':a.insertionAtPerigee?'estimated from the rocket body\'s perigee, '+km(a.assumptions.downrangeKm)+' km downrange, at the telemetry downrange rate':'median of 27 Falcon ascents; no timeline for this launch';
   const raised=members.filter(i=>launchData?.satcat?.[objects[i].record?.OBJECT_ID]?.type==='PAY'&&objects[i].group!=='LEO').length&&a.eccentricity>.05;
   return `<p class="hint"><b>Modeled vehicle path</b> (yellow): ${orbit} ${source}. Insertion at ${clock(insertion)} (${when}); climb shape calibrated to Falcon webcast telemetry. No public ascent trajectory exists.
-    Satellites deploy ${plan.events.deployStart!==null?`at the real deployment time, ${clock(plan.deployStart)}`:'where the vehicle reaches their orbit'} and start at the vehicle. Their elements are from ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so only their position along the orbit is shifted to meet the vehicle, and that shift shrinks to zero at their element epoch. They drift from the vehicle to their tracked positions.${raised?' <b>The payload has since raised its own orbit:</b> it rides with the stage on the transfer orbit, then is hidden during orbit raising (no public elements) until a day before its element epoch.':''}</p>`;
+    Satellites deploy ${plan.events.deployStart!==null?`at the real deployment time, ${clock(plan.deployStart)}`:'where the vehicle reaches their orbit'} and start at the vehicle. Their elements are from ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so only their position along the orbit is shifted to meet the vehicle, and that shift shrinks to zero at their element epoch. They drift from the vehicle to their tracked positions.${raisedNote()}</p>`;
+}
+function raisedNote(){
+  const d=Object.values(deployments).find(x=>x.mode==='raised');if(!d)return '';
+  const day=t=>new Date(t).toISOString().slice(0,16).replace('T',' ');
+  return ` <b>The payload later raised its own orbit.</b> It separates from the stage, coasts to its first apogee (${day(d.raiseStart)} UTC), and is then <b>modeled</b> climbing smoothly to its tracked orbit by ${day(d.raiseEnd)} UTC (an assumed ${Math.round((d.raiseEnd-d.raiseStart)/DAY)}-day raising; real burn times are not public). From there its tracked orbit takes over (handover gap ${Math.round(d.residualKm)} km).`;
 }
 function launchEventsHTML(launch){
   const keep=/^(Max-Q|MECO|Stage 2 Separation|SECO|SES|Fairing|Starlink Deployment|Payload|Dragon Separation|Kick Stage|Orbital Insertion|Stage 1 Landing$|Starship Landing$|Starship Catch)/;
@@ -290,6 +295,8 @@ async function init(){
     } else if(data.type==='ascent'){
       if(data.request!==ascentRequest)return;ascent=data.model;ascentSeries=ephemeris(ascent);
       deployments=data.deployments;for(const i of launchObjects(selectedLaunch))if(deployments[objects[i].id])objects[i].launch=deployments[objects[i].id].time;
+      // Pin payloads with a modeled orbit raising so their climb to the final orbit is drawn.
+      for(const [id,d] of Object.entries(deployments))if(d.mode==='raised'&&pins.size<8)pins.add(id);renderPins();renderResults();invalidatePaths();
       // With catalogued rocket bodies, the real stages carry on from insertion; draw the model only up to it.
       const shown=ascent.orbitSource==='rocket body'?ascent.samples.filter(r=>r[0]<=ascent.insertionTime):ascent.samples;
       ascentSeries=ephemeris({samples:shown});

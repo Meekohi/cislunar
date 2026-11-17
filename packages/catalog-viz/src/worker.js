@@ -37,7 +37,7 @@ self.onmessage = async ({ data }) => {
       const vehicle = ephemeris(model), aIns = (model.perigeeKm + model.apogeeKm) / 2 + 6378.137, deployments = {};
       for (const o of group) {
         o.display = alignToVehicle(o, vehicle, stages.has(o.id) ? model.insertionTime : deployTime, { insertionSemiMajorAxisKm: aIns, insertionTime: model.insertionTime, propagate: rawSatelliteState }) ?? undefined;
-        if (o.display) { o.launch = o.display.deployTime; deployments[o.id] = { time: o.display.deployTime, mode: o.display.mode, residualKm: o.display.residualKm ?? 0 }; }
+        if (o.display) { o.launch = o.display.deployTime; deployments[o.id] = { time: o.display.deployTime, mode: o.display.mode, residualKm: o.display.residualKm ?? 0, raiseStart: o.display.raiseStart, raiseEnd: o.display.raiseEnd }; }
       }
       self.postMessage({ type: 'ascent', request: data.request, designator, model, deployments });
     } else if (data.type === 'custom') {

@@ -152,5 +152,13 @@ test('a GTO launch replays with the rocket body defining a transfer-orbit ascent
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.find(t => /R\/B/.test(t)) ?? '')).toMatch(/R\/B\n[\d,]+ km · \d+\.\d\d km\/s/);
   await page.getByRole('button', { name: 'GEO', exact: true }).click();
   await page.screenshot({ path: 'test-results/launch-gto.png' });
+  // The raised payload never disappears: visible while climbing and after handover to its tracked orbit.
+  await expect(page.locator('#launch-detail')).toContainText('modeled climbing smoothly');
+  for (const days of [1, 3, 7]) {
+    await page.locator('#epoch').fill(new Date(a.insertionTime + days * 86400000).toISOString().slice(0, 19)); await page.locator('#jump').click();
+    await page.waitForFunction(() => catalogDiagnostics().batchMs > 0);
+    await expect.poll(() => page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(await page.evaluate(() => catalogDiagnostics().launchMembers));
+  }
+  await page.screenshot({ path: 'test-results/launch-gto-raising.png' });
   expect(errors).toEqual([]);
 });

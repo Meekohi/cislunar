@@ -138,15 +138,25 @@ test('deployment alignment: satellites start at the vehicle, keep their orbit, a
     const mid = (deploy + o.epoch) / 2, rAligned = Math.hypot(...satelliteState(o, mid).slice(0, 3));
     assert.ok(Math.abs(rAligned - a) < 40);
   }
-  // GTO: the raised payload rides the vehicle, then is hidden until a day before its epoch.
+  // GTO: the raised payload separates at the vehicle, is modeled raising its orbit to the tracked
+  // one, then hands over to phase-aligned SGP4 - continuous, never hidden.
   const { launch: g, records, types } = fixture.gslv, gso = compileCatalog(records).objects;
-  const t0 = g.net + 1000e3, stage = gso.find(o => types[o.record.OBJECT_ID] === 'R/B'), sat = gso.find(o => types[o.record.OBJECT_ID] === 'PAY');
+  const t0 = g.net + 535e3, stage = gso.find(o => types[o.record.OBJECT_ID] === 'R/B'), sat = gso.find(o => types[o.record.OBJECT_ID] === 'PAY');
   const gm = ascentModel({ lat: g.lat, lon: g.lon, net: g.net, groupStates: [rawSatelliteState(sat, t0)], insertionStates: [rawSatelliteState(stage, t0)] }), gv = ephemeris(gm);
   const opts = { insertionSemiMajorAxisKm: (gm.perigeeKm + gm.apogeeKm) / 2 + 6378.137, insertionTime: gm.insertionTime, propagate: rawSatelliteState };
   sat.display = alignToVehicle(sat, gv, null, opts); stage.display = alignToVehicle(stage, gv, gm.insertionTime, opts);
-  assert.equal(sat.display.mode, 'attached'); assert.equal(sat.display.deployTime, gm.insertionTime); assert.equal(stage.display.mode, 'phase');
-  assert.ok(dist(satelliteState(sat, gm.insertionTime + 3600e3), gv.stateAt(gm.insertionTime + 3600e3)) < 5);
+  const d = sat.display;
+  assert.equal(d.mode, 'raised'); assert.equal(d.deployTime, gm.insertionTime); assert.equal(stage.display.mode, 'phase');
+  assert.ok(dist(satelliteState(sat, d.deployTime), gv.stateAt(d.deployTime)) < 1);
   assert.ok(dist(satelliteState(stage, gm.insertionTime + 3600e3), gv.stateAt(gm.insertionTime + 3600e3)) < 50);
-  assert.equal(satelliteState(sat, gv.end + 86400e3), null);
-  assert.ok(satelliteState(sat, sat.epoch));
+  assert.ok(d.raiseStart > d.deployTime && d.raiseEnd > d.raiseStart && d.residualKm < 50, `handover ${d.residualKm} km`);
+  const sma = st => 1 / (2 / Math.hypot(...st.slice(0, 3)) - Math.hypot(...st.slice(3)) ** 2 / 398600.4418);
+  assert.ok(sma(satelliteState(sat, d.raiseStart)) < 30000 && Math.abs(sma(satelliteState(sat, d.raiseEnd)) - 42164) < 300);
+  let previous = null, fastest = 0;
+  for (let t = d.deployTime; t <= sat.epoch + 86400e3; t += 60e3) {
+    const st = satelliteState(sat, t); assert.ok(st, `no state at ${new Date(t).toISOString()}`);
+    if (previous) fastest = Math.max(fastest, dist(st, previous) / 60); previous = st;
+  }
+  assert.ok(fastest < 11, `apparent speed ${fastest} km/s`);
+  assert.ok(dist(satelliteState(sat, sat.epoch), rawSatelliteState(sat, sat.epoch)) < 1e-9);
 });

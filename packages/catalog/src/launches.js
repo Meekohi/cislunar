@@ -201,15 +201,57 @@ export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], 
     assumptions: { seconds, downrangeKm: theta * R, coastSeconds: coast, calibration: ASCENT.calibration } };
 }
 
+// Modeled orbit raising (illustrative): a payload that later raised its own orbit (e.g. GTO -> GEO)
+// coasts on its separation orbit until its first apogee, then its orbit is morphed smoothly into
+// its tracked final orbit by raiseEnd. Angular momentum and eccentricity vectors are interpolated
+// (smoothstep in time); the position angle is integrated with theta' = h / r^2, so motion stays
+// continuous and Keplerian-looking. Real manoeuvre times are not public; raiseEnd is assumed.
+export function orbitRaisingModel({ deployTime, deployState, finalState, raiseDays = 5, latestEnd = Infinity, stepSeconds = 30, sampleSeconds = 120 }) {
+  const mu = 398600.4418, dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const unit = a => { const m = Math.hypot(...a); return a.map(x => x / m); };
+  const elements = st => { const r = st.slice(0, 3), v = st.slice(3), h = cross(r, v), rn = Math.hypot(...r); return { h, e: cross(v, h).map((x, i) => x / mu - r[i] / rn) }; };
+  const e0 = elements(deployState), e1 = elements(finalState);
+  const refSeed = Math.hypot(...e0.e) > 1e-3 ? unit(e0.e) : unit(deployState.slice(0, 3));
+  const frame = w => {
+    const h = e0.h.map((x, i) => (1 - w) * x + w * e1.h[i]), hn = Math.hypot(...h), hu = h.map(x => x / hn);
+    const ev = e0.e.map((x, i) => (1 - w) * x + w * e1.e[i]), e = ev.map((x, i) => x - dot(ev, hu) * hu[i]);
+    const ref = unit(refSeed.map((x, i) => x - dot(refSeed, hu) * hu[i])), side = cross(hu, ref);
+    return { hn, hu, ref, side, ecc: Math.hypot(...e), omega: Math.atan2(dot(e, side), dot(e, ref)), p: hn * hn / mu };
+  };
+  // Time of the first apogee after separation (raising starts there).
+  const f0 = frame(0), r0 = deployState.slice(0, 3), theta0 = Math.atan2(dot(r0, f0.side), dot(r0, f0.ref));
+  const a0 = f0.p / (1 - f0.ecc ** 2), n0 = Math.sqrt(mu / a0 ** 3), nu0 = theta0 - f0.omega;
+  const E0 = 2 * Math.atan2(Math.sqrt(1 - f0.ecc) * Math.sin(nu0 / 2), Math.sqrt(1 + f0.ecc) * Math.cos(nu0 / 2));
+  const M0 = ((E0 - f0.ecc * Math.sin(E0)) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+  const raiseStart = deployTime + ((M0 < Math.PI ? Math.PI : 3 * Math.PI) - M0) / n0 * 1000;
+  const raiseEnd = Math.max(raiseStart + 6 * 3600e3, Math.min(raiseStart + raiseDays * 86400e3, latestEnd));
+  const weight = t => { const x = Math.min(1, Math.max(0, (t - raiseStart) / (raiseEnd - raiseStart))); return x * x * (3 - 2 * x); };
+  const stateAt = (t, theta) => {
+    const f = frame(weight(t)), nu = theta - f.omega, r = f.p / (1 + f.ecc * Math.cos(nu)), rate = f.hn / (r * r);
+    const radial = f.ref.map((x, i) => Math.cos(theta) * x + Math.sin(theta) * f.side[i]), along = cross(f.hu, radial);
+    const rdot = mu / f.hn * f.ecc * Math.sin(nu);
+    return { rate, state: [...radial.map(x => x * r), ...radial.map((x, i) => x * rdot + along[i] * r * rate)] };
+  };
+  const samples = []; let theta = theta0;
+  for (let t = deployTime, next = deployTime; t <= raiseEnd + stepSeconds * 1000; t += stepSeconds * 1000) {
+    if (t >= next) { samples.push([t, ...stateAt(t, theta).state]); next += sampleSeconds * 1000; }
+    const dt = stepSeconds, k1 = stateAt(t, theta).rate, k2 = stateAt(t + dt * 500, theta + k1 * dt / 2).rate;
+    const k3 = stateAt(t + dt * 500, theta + k2 * dt / 2).rate, k4 = stateAt(t + dt * 1000, theta + k3 * dt).rate;
+    theta += dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
+  }
+  return { samples, raiseStart, raiseEnd };
+}
+
 // Display alignment for objects of the selected launch. Back-propagating elements from days
 // later loses the along-track phase near launch (thousands of km), so at deployment the
 // objects would appear far from the modeled vehicle. Two cases:
 //  - 'phase': the object's orbit matches the insertion orbit. Find the time shift tau0 that
 //    puts it nearest the vehicle at deployment, and use SGP4 at t + tau(t), with tau decaying
 //    linearly to zero at the element epoch. Only the phase is changed, never the orbit.
-//  - 'attached': the object's orbit differs (it raised itself, e.g. GTO -> GEO). It rides the
-//    vehicle (0.5 m/s separation drift) while the vehicle path lasts, then is hidden until one
-//    day before its element epoch, when its own elements become representative.
+//  - 'raised': the object's orbit differs (it raised itself, e.g. GTO -> GEO). It separates from
+//    the vehicle (+0.5 m/s), follows orbitRaisingModel to its tracked orbit, then hands over to
+//    phase-aligned SGP4 (shift decaying to zero at the element epoch).
 // deployTime: a real deployment time, or null to deploy where the vehicle first reaches the
 // object's orbital radius after insertionTime (e.g. Electron's kick-stage circularisation at apogee).
 export function alignToVehicle(object, vehicle, deployTime, { insertionSemiMajorAxisKm, insertionTime, propagate }) {
@@ -227,30 +269,40 @@ export function alignToVehicle(object, vehicle, deployTime, { insertionSemiMajor
   }
   const target = vehicle.stateAt(Math.min(Math.max(deployTime, vehicle.start), vehicle.end));
   const distance = s => Math.hypot(s[0] - target[0], s[1] - target[1], s[2] - target[2]);
-  if (raised || !(epoch > deployTime)) {
-    if (!(epoch > deployTime)) return null;
-    return { mode: 'attached', deployTime, attachedUntil: vehicle.end, hiddenUntil: epoch - 86400000, vehicle };
+  if (!(epoch > deployTime)) return null;
+  // Time shift along the object's own orbit that brings it closest to `point` at time t.
+  const phaseTo = (t, point) => {
+    const gap = s => Math.hypot(s[0] - point[0], s[1] - point[1], s[2] - point[2]);
+    let best = { tau: 0, km: Infinity };
+    for (let k = -180; k <= 180; k++) { const tau = k / 360 * period, s = propagate(object, t + tau); if (s && gap(s) < best.km) best = { tau, km: gap(s) }; }
+    for (let step = period / 720; step > 50; step /= 2) for (const tau of [best.tau - step, best.tau + step]) {
+      const s = propagate(object, t + tau); if (s && gap(s) < best.km) best = { tau, km: gap(s) };
+    }
+    return best;
+  };
+  if (raised) {
+    const v = target, speed = Math.hypot(v[3], v[4], v[5]), push = .0005;
+    const deployState = [v[0], v[1], v[2], ...[3, 4, 5].map(i => v[i] * (1 + push / speed))];
+    const sampleEnd = Math.min(epoch - 12 * 3600e3, deployTime + 8 * 86400e3);
+    const finalState = propagate(object, Math.max(sampleEnd, deployTime + 3600e3));
+    if (!finalState) return null;
+    const raising = orbitRaisingModel({ deployTime, deployState, finalState, latestEnd: epoch - 12 * 3600e3 });
+    const series = { samples: raising.samples, end: raising.samples.at(-1)[0] };
+    const lookup = t => { // linear interpolation between 2-minute samples
+      const rows = series.samples, i = Math.min(rows.length - 2, Math.max(0, Math.floor((t - rows[0][0]) / (rows[1][0] - rows[0][0]))));
+      const f = (t - rows[i][0]) / (rows[i + 1][0] - rows[i][0]); return rows[i].slice(1).map((x, k) => x + (rows[i + 1][k + 1] - x) * f);
+    };
+    const handover = phaseTo(raising.raiseEnd, lookup(raising.raiseEnd));
+    return { mode: 'raised', deployTime, epoch, raiseStart: raising.raiseStart, raiseEnd: raising.raiseEnd, lookup, tau0: handover.tau, residualKm: handover.km };
   }
-  let best = { tau: 0, km: Infinity };
-  for (let k = -180; k <= 180; k++) {
-    const tau = k / 360 * period, s = propagate(object, deployTime + tau);
-    if (s && distance(s) < best.km) best = { tau, km: distance(s) };
-  }
-  for (let step = period / 720; step > 50; step /= 2) for (const tau of [best.tau - step, best.tau + step]) {
-    const s = propagate(object, deployTime + tau); if (s && distance(s) < best.km) best = { tau, km: distance(s) };
-  }
+  const best = phaseTo(deployTime, target);
   return { mode: 'phase', deployTime, epoch, tau0: best.tau, residualKm: best.km };
 }
 // State of an aligned object at time, using propagate(object, t) for raw SGP4 states.
 export function alignedState(display, object, time, propagate) {
-  if (display.mode === 'attached') {
-    if (time <= display.attachedUntil) {
-      const s = display.vehicle.stateAt(Math.max(time, display.vehicle.start)), v = Math.hypot(s[3], s[4], s[5]), drift = .0005 * Math.max(0, time - display.deployTime) / 1000;
-      return [s[0] + s[3] / v * drift, s[1] + s[4] / v * drift, s[2] + s[5] / v * drift, s[3], s[4], s[5]];
-    }
-    return time < display.hiddenUntil ? null : propagate(object, time);
-  }
+  const from = display.mode === 'raised' ? display.raiseEnd : display.deployTime;
+  if (display.mode === 'raised' && time <= display.raiseEnd) return display.lookup(Math.max(time, display.deployTime));
   if (time >= display.epoch) return propagate(object, time);
-  const f = Math.max(0, Math.min(1, (time - display.deployTime) / (display.epoch - display.deployTime)));
+  const f = Math.max(0, Math.min(1, (time - from) / (display.epoch - from)));
   return propagate(object, time + display.tau0 * (1 - f));
 }
