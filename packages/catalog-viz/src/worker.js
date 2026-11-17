@@ -27,9 +27,9 @@ self.onmessage = async ({ data }) => {
       });
       self.postMessage({ type: 'paths', request: data.request, time: data.time, horizon: data.horizon, paths });
     } else if (data.type === 'ascent') {
-      const { designator, net, lat, lon } = data, insertion = net + ASCENT.seconds * 1000;
+      const { designator, net, lat, lon, seconds = ASCENT.seconds, coastSeconds = ASCENT.coastSeconds } = data, insertion = net + seconds * 1000;
       const groupStates = objects.filter(o => o.designator === designator).map(o => satelliteState({ ...o, launch: null }, insertion));
-      self.postMessage({ type: 'ascent', request: data.request, designator, model: ascentModel({ lat, lon, net, groupStates }) });
+      self.postMessage({ type: 'ascent', request: data.request, designator, model: ascentModel({ lat, lon, net, groupStates, seconds, coastSeconds }) });
     } else if (data.type === 'custom') {
       const orbit = numericalOrbit({ ...data.settings, moon, sun });
       self.postMessage({ type: 'custom', orbit, ms: performance.now() - started });

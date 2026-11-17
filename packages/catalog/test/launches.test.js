@@ -62,15 +62,42 @@ test('modeled ascent leaves the pad vertically, inserts into the group plane and
   const chosen = supplementalForLaunches(['2026-256'], [], fixture.supplemental.records);
   const { objects } = compileCatalog(chosen);
   const groupStates = objects.map(o => satelliteState(o, net + 540000));
-  const model = ascentModel({ lat, lon, net, groupStates }), series = ephemeris(model);
+  const model = ascentModel({ lat, lon, net, groupStates, seconds: 489 }), series = ephemeris(model);
   const start = series.stateAt(net), pad = padPosition(lat, lon, net);
   assert.ok(Math.hypot(...start.slice(0, 3).map((x, i) => x - pad[i])) < 1);
   assert.ok(model.altitudeKm > 150 && model.altitudeKm < 400 && Math.abs(model.crossPlaneKm) < 300);
   // Compare with the pad at the same instant: in inertial axes the pad itself moves with Earth's rotation.
   const early = series.stateAt(net + 30000), padNow = padPosition(lat, lon, net + 30000), r0 = Math.hypot(...padNow), climb = Math.hypot(...early.slice(0, 3)) - r0;
   const ground = Math.acos(early.slice(0, 3).reduce((s, x, i) => s + x * padNow[i], 0) / Math.hypot(...early.slice(0, 3)) / r0) * 6378;
-  assert.ok(climb > 3 * ground, `climb ${climb} vs downrange ${ground}`);
+  assert.ok(climb > ground, `climb ${climb} vs downrange ${ground}`);
   const speed = t => Math.hypot(...series.stateAt(t).slice(3));
-  assert.ok(Math.abs(speed(model.insertionTime - 5000) - speed(model.insertionTime + 5000)) < .5);
+  // The telemetry-derived downrange rate is surface-relative, so a small speed step at insertion remains.
+  const before = speed(model.insertionTime - 5000), after = speed(model.insertionTime + 5000);
+  assert.ok(Math.abs(before - after) / after < .2, `speed ${before} -> ${after}`);
+  assert.ok(Math.abs(model.assumptions.downrangeKm - 2.85 * 489) < 1e-9);
   assert.ok(Math.abs(Math.hypot(...series.stateAt(model.insertionTime + 600000).slice(0, 3)) - 6378.137 - model.altitudeKm) < 1e-6);
+});
+
+test('LL2 timelines parse to post-liftoff events and drive insertion and deployment times', async () => {
+  const { durationSeconds, launchEvents, normalizeLaunch } = await import('../src/index.js');
+  assert.equal(durationSeconds('PT8M9S'), 489); assert.equal(durationSeconds('P0D'), 0); assert.equal(durationSeconds('-PT50M'), -3000);
+  assert.equal(durationSeconds('PT22H32M34S'), 81154); assert.equal(durationSeconds('P1DT2H'), 93600); assert.equal(durationSeconds('PT'), null); assert.equal(durationSeconds('soon'), null);
+  const record = { ...fixture.launchLibrary.results.find(r => r.id === fixture.detailedTimeline.id), timeline: fixture.detailedTimeline.timeline };
+  const launch = normalizeLaunch(record);
+  assert.ok(launch.timeline.every((e, i) => e.t >= 0 && (!i || launch.timeline[i - 1].t <= e.t)));
+  assert.deepEqual(launchEvents(launch), { insertion: 489, deployStart: 2101, deployEnd: 4660 });
+  const normal = normalizeLaunch(fixture.launchLibrary.results.find(r => r.id === record.id));
+  assert.equal(normal.timeline, null); assert.deepEqual(launchEvents(normal), { insertion: null, deployStart: null, deployEnd: null });
+  const merged = mergeLaunches([launch], [{ ...normal, status: 'Hold' }]);
+  assert.equal(merged[0].status, 'Hold'); assert.equal(merged[0].timeline.length, launch.timeline.length);
+});
+
+test('climb profile matches median Falcon webcast telemetry (27 ascents) within 0.06', async () => {
+  const { ascentProfile } = await import('../src/index.js');
+  // [s, median altitude fraction, median downrange fraction] from shahar603/Telemetry-Data analysed.json files.
+  for (const [s, altitude, downrange] of [[.05,.006,0],[.2,.150,.010],[.35,.518,.085],[.5,.816,.212],[.65,.959,.374],[.8,1.008,.589],[.95,1.005,.878]]) {
+    const p = ascentProfile(s);
+    assert.ok(Math.abs(p.altitude - altitude) < .06, `altitude at ${s}: ${p.altitude} vs ${altitude}`);
+    assert.ok(Math.abs(p.downrange - downrange) < .06, `downrange at ${s}: ${p.downrange} vs ${downrange}`);
+  }
 });

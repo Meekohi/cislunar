@@ -42,6 +42,15 @@ test('launch selection jumps to T−5 min, hides objects before liftoff and high
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.find(t => t?.includes('modeled')) ?? '')).toMatch(/modeled · \d+ km/);
   expect(await page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(0);
   await page.screenshot({ path: 'test-results/launch-ascent.png' });
+  // With a real deployment time, satellites stay hidden until it.
+  const deploy = (target.timeline ?? []).find(e => /Deployment|Payload Separation|Spacecraft Separation|Dragon Separation/.test(e.event) && !/End$/.test(e.event))?.t;
+  if (deploy) {
+    await expect(page.locator('.launch-events summary')).toContainText('Event times');
+    await page.locator('#epoch').fill(new Date(target.net + (deploy - 60) * 1000).toISOString().slice(0, 19)); await page.locator('#jump').click();
+    await page.waitForFunction(() => catalogDiagnostics().batchMs > 0);
+    expect(await page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(0);
+    await expect(page.locator('#launch-detail')).toContainText('real deployment time');
+  }
   await page.locator('#epoch').fill(new Date(target.net + 3600000).toISOString().slice(0, 19)); await page.locator('#jump').click();
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(before.launchMembers);
   await page.locator('[data-launch-pin]').click(); await expect(page.locator('#pinned .pin')).not.toHaveCount(0);

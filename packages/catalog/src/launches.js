@@ -8,7 +8,16 @@ export function designatorPrefix(objectId) {
   return typeof objectId === 'string' ? objectId.match(/^(\d{4}-\d{3})/)?.[1] ?? null : null;
 }
 
+// ISO 8601 duration as used by LL2 timelines ("PT8M9S", "P0D", "-PT50M", "P1DT2H") -> seconds.
+export function durationSeconds(text) {
+  const m = typeof text === 'string' && text.match(/^(-)?P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/);
+  if (!m || text.endsWith('T')) return null;
+  const value = (+(m[2] ?? 0)) * 86400 + (+(m[3] ?? 0)) * 3600 + (+(m[4] ?? 0)) * 60 + (+(m[5] ?? 0));
+  return m[1] ? -value : value;
+}
+
 // Launch Library 2 (2.3.0, normal or detailed mode) record -> compact, validated launch.
+// timeline is null unless the record carries one (detailed mode): post-liftoff events only.
 export function normalizeLaunch(record) {
   const net = Date.parse(record?.net);
   if (!record?.id || !Number.isFinite(net)) throw new Error('Missing launch id or NET');
@@ -35,6 +44,9 @@ export function normalizeLaunch(record) {
     mission: record.mission ? { name: record.mission.name ?? null, type: record.mission.type ?? null, orbit: record.mission.orbit?.abbrev ?? null } : null,
     pad: { name: record.pad?.name ?? null, location: record.pad?.location?.name ?? null, lat, lon },
     lastUpdated: record.last_updated ?? null,
+    timeline: Array.isArray(record.timeline) ? record.timeline
+      .map(e => ({ t: durationSeconds(e?.relative_time), event: e?.type?.abbrev ?? null }))
+      .filter(e => e.event && e.t !== null && e.t >= 0).sort((a, b) => a.t - b.t) : null,
   };
 }
 
@@ -51,7 +63,8 @@ export function parseLaunchList(response) {
 // Replace launches by id (newer data wins) and keep chronological order.
 export function mergeLaunches(existing, updates) {
   const byId = new Map(existing.map(launch => [launch.id, launch]));
-  for (const launch of updates) byId.set(launch.id, launch);
+  // A normal-mode update carries no timeline; keep the one from a detailed refresh.
+  for (const launch of updates) byId.set(launch.id, launch.timeline === null && byId.get(launch.id)?.timeline ? { ...launch, timeline: byId.get(launch.id).timeline } : launch);
   return [...byId.values()].sort((a, b) => a.net - b.net);
 }
 
@@ -77,13 +90,34 @@ export function padPosition(lat, lon, time) {
   return [v.x * AU_KM, v.y * AU_KM, v.z * AU_KM];
 }
 
+// Real event times from an LL2 timeline (seconds after liftoff), or nulls.
+const INSERTION_EVENTS = ['SECO-1', 'SECO'];
+const DEPLOY_EVENTS = ['Starlink Deployment', 'Payload Deployment Sequence Start', 'Payload Deployment', 'Payload Separation', 'Spacecraft Separation', 'Dragon Separation'];
+export function launchEvents(launch) {
+  const find = names => launch?.timeline?.find(e => names.includes(e.event))?.t ?? null;
+  const insertion = find(INSERTION_EVENTS), deployStart = find(DEPLOY_EVENTS);
+  return { insertion, deployStart, deployEnd: find(['Payload Deployment Sequence End']) ?? deployStart };
+}
+
 // Modeled ascent: an illustration, not a reconstruction. The orbital plane and
 // insertion radius come from the launch group's elements (back-propagated to
-// insertion); the timing, downrange distance and altitude profile are assumed.
+// insertion). The climb shape is calibrated to 27 Falcon 9/Heavy ascents
+// (2016-2019 webcast telemetry, github.com/shahar603/Telemetry-Data): with
+// s = t / t_insertion, altitude fraction = smoothstep(s / 0.70) (rms 0.023),
+// downrange fraction = s^2.31 (rms 0.009), downrange at insertion = 2.85 km per
+// second of ascent (median; range 1.86-3.16). Insertion time defaults to the
+// telemetry median (535 s) unless a real SECO time is supplied.
 // Returns Hermite rows [utcMs,x,y,z,vx,vy,vz] (km, km/s, J2000 axes).
-export const ASCENT = { seconds: 540, downrangeKm: 2000, coastSeconds: 2700, stepSeconds: 10 };
+export const ASCENT = { seconds: 535, downrangeKmPerSecond: 2.85, altitudeKnee: .70, downrangeExponent: 2.31, coastSeconds: 2700, stepSeconds: 10,
+  calibration: '27 Falcon 9/Heavy webcast-telemetry ascents, 2016-2019 (shahar603/Telemetry-Data)' };
+// Normalized climb profile at s = t / t_insertion: fractions of insertion altitude and downrange.
+export function ascentProfile(s, { altitudeKnee = ASCENT.altitudeKnee, downrangeExponent = ASCENT.downrangeExponent } = {}) {
+  const c = Math.min(1, Math.max(0, s)), x = Math.min(1, c / altitudeKnee);
+  return { altitude: x * x * (3 - 2 * x), downrange: c ** downrangeExponent };
+}
 export function ascentModel({ lat, lon, net, groupStates, ...options }) {
-  const { seconds, downrangeKm, coastSeconds, stepSeconds } = { ...ASCENT, ...options };
+  const { seconds, downrangeKmPerSecond, altitudeKnee, downrangeExponent, coastSeconds, stepSeconds } = { ...ASCENT, ...options };
+  const downrangeKm = downrangeKmPerSecond * seconds;
   const states = groupStates.filter(Boolean);
   if (!states.length) throw new Error('No group states to define an orbital plane');
   const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
@@ -103,10 +137,9 @@ export function ascentModel({ lat, lon, net, groupStates, ...options }) {
   const position = time => {
     const dt = (time - net) / 1000;
     if (dt <= seconds) {
-      // Vertical departure, horizontal arrival: altitude ~ 1-(1-s)^2, downrange ~ s^2.
       const s = Math.max(0, dt / seconds), pad = padPosition(lat, lon, time), r0 = Math.hypot(...pad);
-      const r = r0 + (radius - r0) * (1 - (1 - s) ** 2);
-      return slerp(unit(pad), insertion, s * s).map(x => x * r);
+      const profile = ascentProfile(s, { altitudeKnee, downrangeExponent }), r = r0 + (radius - r0) * profile.altitude;
+      return slerp(unit(pad), insertion, profile.downrange).map(v => v * r);
     }
     const angle = Math.sqrt(398600.4418 / radius ** 3) * (dt - seconds);
     return insertion.map((x, i) => radius * (Math.cos(angle) * x + Math.sin(angle) * along[i]));
@@ -116,5 +149,5 @@ export function ascentModel({ lat, lon, net, groupStates, ...options }) {
     const a = position(time - 500), b = position(time + 500);
     samples.push([time, ...position(time), ...b.map((x, i) => (x - a[i]) / 1)]);
   }
-  return { samples, insertionTime: tIns, altitudeKm: radius - 6378.137, crossPlaneKm, assumptions: { seconds, downrangeKm, coastSeconds } };
+  return { samples, insertionTime: tIns, altitudeKm: radius - 6378.137, crossPlaneKm, assumptions: { seconds, downrangeKm, coastSeconds, calibration: ASCENT.calibration } };
 }

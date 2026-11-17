@@ -34,7 +34,8 @@ if (!responses && cached?.window?.start === window.start && cached?.window?.stop
   const provenance = ({ url, raw, fetchedAt, replayed }, extra) => ({ url, fetchedAt, sha256: createHash('sha256').update(raw).digest('hex'), ...(replayed ? { replayedFromLocalFile: true } : {}), ...extra });
 
   // Launch Library 2: one windowed, chronological query, following at most three extra pages.
-  const params = new URLSearchParams({ format: 'json', mode: 'normal', limit: '100', ordering: 'net', net__gte: window.start, net__lte: window.stop });
+  // detailed mode adds post-liftoff timelines (real SECO and deployment times) in the same single request.
+  const params = new URLSearchParams({ format: 'json', mode: 'detailed', limit: '100', ordering: 'net', net__gte: window.start, net__lte: window.stop });
   let next = `https://ll.thespacedevs.com/2.3.0/launches/?${params}`, launches = [], rejected = [], pages = [];
   for (let page = 0; next && page < 4; page++) {
     const result = await get(page ? `launchLibrary-${page}` : 'launchLibrary', next), body = JSON.parse(result.raw);

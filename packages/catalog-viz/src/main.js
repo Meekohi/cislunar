@@ -1,5 +1,5 @@
 import { mountAppNavigation } from '@cislunar/app-shell';
-import { DAY, ephemeris, positionEphemeris, coveredState, launchTimes, parseLaunchList, mergeLaunches, ASCENT } from '@cislunar/catalog';
+import { DAY, ephemeris, positionEphemeris, coveredState, launchTimes, parseLaunchList, mergeLaunches, ASCENT, launchEvents } from '@cislunar/catalog';
 import { CatalogScene, COLORS } from './scene.js';
 import { statusClass, countdown, shortDate, preciseNet } from './launch-format.js';
 import './style.css';
@@ -39,7 +39,7 @@ let scene,worker,snapshot,ephemerides,moon,sun,lro,missionData,objects=[],indexB
 let pair=null,nextPair=null,batchPending=false,batchRequest=0,pathsRequest=0,pathsPending=false,lastPaths=-Infinity,pathRefreshAfter=horizon*.2;
 let custom=null,customSeries=null,lastUI=0,frameCount=0,fps=0,previousFrame=performance.now();
 const missions=new Map();
-let launchData=null,launches=[],launchIndex=new Map(),objectsByPrefix=new Map(),recordSource=new Map(),allRecords=[],selectedLaunch=null,launchListMode='recent',launchListKey='',scheduleTimer=null,ascent=null,ascentSeries=null,ascentRequest=0;
+let launchData=null,launches=[],launchIndex=new Map(),objectsByPrefix=new Map(),recordSource=new Map(),allRecords=[],selectedLaunch=null,launchListMode='recent',launchListKey='',scheduleTimer=null,ascent=null,ascentSeries=null,ascentRequest=0,eventsOpen=false;
 const pins=new Set(),groups=new Set(['LEO','MEO','GEO','HEO']);
 function message(text){$('message').textContent=text;}
 function span(){return Math.min(120,Math.max(10,speed*.7))*1000;}
@@ -123,13 +123,19 @@ function updateUI(){
   renderPins();renderLaunches();
 }
 
+// Real LL2 event times where available; otherwise telemetry-median insertion and deployment at insertion.
+function launchPlan(launch){
+  const events=launchEvents(launch),insertion=events.insertion??ASCENT.seconds,deployStart=events.deployStart??insertion,deployEnd=events.deployEnd??deployStart;
+  return {events,insertion,deployStart,deployEnd,coastSeconds:Math.max(600,deployEnd+600-insertion)};
+}
+const clock=seconds=>{const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,s=Math.round(seconds%60);return `T+${h?`${h}:`:''}${String(m).padStart(h?2:1,'0')}:${String(s).padStart(2,'0')}`;};
 function launchObjects(launch){return launch?.designator?objectsByPrefix.get(launch.designator)??[]:[];}
 function selectLaunch(id,{jump=false}={}){
   const launch=launches.find(l=>l.id===id)??null;
   selectedLaunch=launch&&selectedLaunch?.id===launch.id&&!jump?null:launch;
   scene.highlightLaunch(selectedLaunch?.designator&&launchIndex.has(selectedLaunch.designator)?launchIndex.get(selectedLaunch.designator):-1);
   ascentRequest++;ascent=ascentSeries=null;scene.removeTrack('ascent');
-  if(selectedLaunch&&launchObjects(selectedLaunch).length)worker.postMessage({type:'ascent',request:ascentRequest,designator:selectedLaunch.designator,net:selectedLaunch.net,lat:selectedLaunch.pad.lat,lon:selectedLaunch.pad.lon});
+  if(selectedLaunch&&launchObjects(selectedLaunch).length){const plan=launchPlan(selectedLaunch);worker.postMessage({type:'ascent',request:ascentRequest,designator:selectedLaunch.designator,net:selectedLaunch.net,lat:selectedLaunch.pad.lat,lon:selectedLaunch.pad.lon,seconds:plan.insertion,coastSeconds:plan.coastSeconds});}
   if(selectedLaunch&&jump){
     const target=selectedLaunch.net-5*60000;
     if(target>=moon.start&&target<moon.end){seek(target);scene.fit('earth');}
@@ -154,8 +160,15 @@ function launchDetail(launch){
     <dt>Pad</dt><dd>${escape(launch.pad.name??'—')}${launch.pad.location?` · ${escape(launch.pad.location)}`:''}</dd>
     ${launch.mission?.orbit?`<dt>Target</dt><dd>${escape(launch.mission.orbit)}${launch.mission.type?` · ${escape(launch.mission.type)}`:''}</dd>`:''}
     <dt>Objects</dt><dd>${launch.designator?`${launch.designator} · `:''}${objectsText}</dd></dl>
-    ${members.length&&earliest?`<p class="hint"><b>Modeled vehicle path</b> (yellow): the orbital plane and ${ascent?`${Math.round(ascent.altitudeKm)} km `:''}insertion altitude come from this group's elements; the ${ASCENT.seconds/60}-minute ascent, ${ASCENT.downrangeKm.toLocaleString()} km downrange insertion and climb profile are assumed. No public ascent trajectory exists. Satellites appear at modeled insertion, back-propagated from elements ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so their position along the orbit near launch is uncertain.</p>`:''}
+    ${launchEventsHTML(launch)}
+    ${members.length&&earliest?(()=>{const plan=launchPlan(launch),real=plan.events.insertion!==null;return `<p class="hint"><b>Modeled vehicle path</b> (yellow): orbital plane and ${ascent?`${Math.round(ascent.altitudeKm)} km `:''}altitude from this group's elements; insertion at ${clock(plan.insertion)} (${real?'real SECO time from Launch Library':'median of 27 Falcon ascents; no timeline for this launch'}); climb shape and ${Math.round(ASCENT.downrangeKmPerSecond*plan.insertion).toLocaleString()} km downrange calibrated to Falcon webcast telemetry. No public ascent trajectory exists. Satellites appear at ${plan.events.deployStart!==null?`the real deployment time, ${clock(plan.deployStart)}`:`insertion, ${clock(plan.insertion)}`}, back-propagated from elements ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so their position along the orbit near launch is uncertain.</p>`;})():''}
     <div class="launch-actions"><button data-launch-jump ${inCoverage?'':'disabled title="Outside cached coverage"'}>Go to T−5 min</button><button data-launch-pin ${members.length?'':'disabled'}>Pin payloads</button></div></div>`;
+}
+function launchEventsHTML(launch){
+  const keep=/^(Max-Q|MECO|Stage 2 Separation|SECO|SES|Fairing|Starlink Deployment|Payload|Dragon Separation|Kick Stage|Orbital Insertion|Stage 1 Landing$|Starship Landing$|Starship Catch)/;
+  const events=(launch.timeline??[]).filter(e=>keep.test(e.event));
+  if(!events.length)return '';
+  return `<details class="launch-events" ${eventsOpen?'open':''}><summary>Event times · Launch Library (${events.length})</summary><ol>${events.map(e=>`<li class="${launch.net+e.t*1000<=time?'past':''}"><span class="tabular">${clock(e.t)}</span>${escape(e.event)}</li>`).join('')}</ol></details>`;
 }
 function renderLaunches(){
   if(!launches.length){$('launch-section').hidden=true;return;}
@@ -270,8 +283,11 @@ async function init(){
     }
   };
   // Payloads cannot be in orbit before insertion: hide group objects until NET + modeled ascent.
-  worker.postMessage({type:'init',records:[...raw.values()],ephemerides,launchTimes:[...launchTimes(launches)].map(([d,t])=>[d,t+ASCENT.seconds*1000])});
+  // Payloads appear at their real deployment time when known, else at (modeled) insertion.
+  worker.postMessage({type:'init',records:[...raw.values()],ephemerides,launchTimes:[...launchTimes(launches)].map(([d,t])=>[d,t+launchPlan(launches.find(l=>l.designator===d)).deployStart*1000])});
   $('launch-list').onclick=event=>{const id=event.target.closest('[data-launch]')?.dataset.launch;if(id){selectLaunch(id);renderTimeline();}};
+  // The card re-renders every second; remember whether the event list is open.
+  $('launch-detail').addEventListener('toggle',event=>{if(event.target.matches('.launch-events'))eventsOpen=event.target.open;},true);
   $('launch-detail').onclick=event=>{
     if(event.target.closest('[data-launch-clear]')){selectLaunch(selectedLaunch.id);renderTimeline();}
     else if(event.target.closest('[data-launch-jump]'))selectLaunch(selectedLaunch.id,{jump:true});
