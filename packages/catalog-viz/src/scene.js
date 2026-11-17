@@ -12,7 +12,10 @@ export class CatalogScene {
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#080f17');
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.camera = new THREE.PerspectiveCamera(43, 1, .000001, 1000);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true }); this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    // Near/far span 1e-6..1000 display units (sub-metre to beyond the Moon). A linear depth
+    // buffer cannot separate km-scale offsets near Earth at that ratio, so markers flickered
+    // against the Earth mesh; logarithmic depth keeps relative precision at every scale.
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true }); this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement); this.renderer.domElement.setAttribute('aria-label', 'Real satellite catalog in three dimensions');
     this.camera.position.set(0,-.07,.08); this.focus = new THREE.Vector3();
     // Hidden gizmos still need scene-graph matrix updates after camera rebases.
@@ -31,7 +34,7 @@ export class CatalogScene {
     this.scene.add(new THREE.AmbientLight('#9eb4cd', 1.3));
     this.light = new THREE.DirectionalLight('white', 3); this.scene.add(this.light);
     this.earth = new THREE.Mesh(new THREE.SphereGeometry(6378.1363/SCALE, 64, 40), new THREE.MeshStandardMaterial({ color: '#376780', roughness: 1 })); this.root.add(this.earth);
-    const wire = new THREE.Mesh(new THREE.SphereGeometry(6385/SCALE, 24, 12), new THREE.MeshBasicMaterial({ color: '#74a7bb', wireframe: true, transparent: true, opacity: .09 })); this.root.add(wire);
+    const wire = new THREE.Mesh(new THREE.SphereGeometry(6385/SCALE, 24, 12), new THREE.MeshBasicMaterial({ color: '#74a7bb', wireframe: true, transparent: true, opacity: .09, depthWrite: false })); this.root.add(wire);
     this.moon = new THREE.Mesh(new THREE.SphereGeometry(1737.4/SCALE, 40, 28), new THREE.MeshStandardMaterial({ color: '#969a9e', roughness: 1 })); this.root.add(this.moon);
     this.addLabel('Earth', this.earth); this.addLabel('Moon', this.moon);
     this.controls.pickContext = () => {
@@ -57,7 +60,14 @@ export class CatalogScene {
     this.equator = new THREE.Line(new THREE.BufferGeometry().setFromPoints(equator), new THREE.LineBasicMaterial({ color: '#203345', transparent:true, opacity:.6 })); this.root.add(this.equator);
     this.observer = new ResizeObserver(()=>this.resize()); this.observer.observe(host); this.fit('earth');
   }
-  marker(color, size = 7) { return new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute([0,0,0],3)), new THREE.PointsMaterial({color,size,sizeAttenuation:false})); }
+  // Markers render in the transparent pass after paths (renderOrder) so a path line at the
+  // same depth never paints over its own marker. They skip the depth test (a sprite near the
+  // limb would be half-clipped by Earth) and are hidden analytically when their centre is
+  // behind Earth or the Moon (see render).
+  marker(color, size = 7) {
+    const points=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute([0,0,0],3)), new THREE.PointsMaterial({color,size,sizeAttenuation:false,transparent:true,depthTest:false}));
+    points.renderOrder=2; return points;
+  }
   addLabel(text, object, cls = '') {
     const el=document.createElement('span'); el.className=`scene-label ${cls}`; el.textContent=text; this.host.append(el);
     const entry={el,object}; this.labels.push(entry); return entry;
@@ -121,8 +131,15 @@ export class CatalogScene {
     this.removeTrack(id);
     const marker=this.marker(color,7); this.root.add(marker); const label=this.addLabel(name,marker,'selected-label'); label.el.style.color=color;
     const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{now:{value:0},horizon:{value:3600}},
-      vertexShader:`attribute float epoch;varying float t;void main(){t=epoch;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader:`uniform float now;uniform float horizon;varying float t;void main(){float d=t-now;if(abs(d)>horizon)discard;
+      vertexShader:`#include <common>
+        #include <logdepthbuf_pars_vertex>
+        attribute float epoch;varying float t;void main(){t=epoch;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        #include <logdepthbuf_vertex>
+        }`,
+      fragmentShader:`#include <logdepthbuf_pars_fragment>
+        uniform float now;uniform float horizon;varying float t;void main(){
+        #include <logdepthbuf_fragment>
+        float d=t-now;if(abs(d)>horizon)discard;
         if(d>0.)gl_FragColor=vec4(.7,.75,.8,.55*pow(max(0.,1.-d/horizon),1.5));
         else gl_FragColor=vec4(mix(vec3(.09,.38,.27),vec3(.37,1.,.70),exp(d/horizon)),.85);}`});
     const line=new THREE.LineSegments(new THREE.BufferGeometry(),material); line.frustumCulled=false; this.scene.add(line);
@@ -206,18 +223,22 @@ export class CatalogScene {
     const distance=Math.hypot(...this.moonState.slice(0,3));
     const inverse=[this.basis[0],this.basis[3],this.basis[6],this.basis[1],this.basis[4],this.basis[7],this.basis[2],this.basis[5],this.basis[8]];
     for(const {state,marker} of this.lagrange)marker.position.fromArray(multiply(inverse,[state[0]+EARTH_MOON.mu,state[1],state[2]])).multiplyScalar(distance/SCALE);
+    this.root.updateMatrixWorld(true);const hidden=marker=>this.occluded(marker.getWorldPosition(new THREE.Vector3()));
+    for(const {marker} of this.lagrange)marker.visible=this.lagrangeVisible!==false&&!hidden(marker);
     for(const pad of this.pads.values()){
       // The display Earth is a sphere of equatorial radius; lift WGS-84 pads 15 km
       // above it so high-latitude sites are not hidden inside the mesh.
       const p=padPosition(pad.lat,pad.lon,time),r=Math.hypot(...p),k=(6378.1363+15)/r/SCALE;
       pad.marker.position.set(p[0]*k,p[1]*k,p[2]*k);
       pad.marker.material.size=(pad.emphasis?8:5)+(pad.pulse??0)*(6+4*Math.sin(performance.now()/180));
+      pad.marker.updateMatrixWorld();pad.marker.visible=!hidden(pad.marker);
     }
     if(this.material){this.root.updateMatrixWorld(true);this.material.uniforms.cameraLocal.value.copy(this.root.worldToLocal(this.camera.position.clone()));this.material.uniforms.moonLocal.value.copy(this.moon.position);}
     if(this.pair)this.material.uniforms.fraction.value=Math.max(0,Math.min(1,(time-this.pair.a.time)/(this.pair.b.time-this.pair.a.time)));
     for(const [id,track] of this.tracks) {
-      const state=states.get(id);track.marker.visible=!!state;track.line.visible=true;
-      if(state)track.marker.position.fromArray(state).multiplyScalar(1/SCALE);
+      const state=states.get(id);track.line.visible=true;
+      if(state){track.marker.position.fromArray(state).multiplyScalar(1/SCALE);track.marker.updateMatrixWorld();}
+      track.marker.visible=!!state&&!hidden(track.marker);
       if(track.altitude){const text=state?`${track.name} · ${Math.round(Math.hypot(state[0],state[1],state[2])-6378.137).toLocaleString()} km`:track.name;if(track.label.el.textContent!==text)track.label.el.textContent=text;}
       track.material.uniforms.now.value=(time-track.origin)/1000;track.material.uniforms.horizon.value=horizon/1000;
     }

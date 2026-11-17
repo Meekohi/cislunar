@@ -33,6 +33,9 @@ test('launch selection jumps to T−5 min, hides objects before liftoff and high
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(0);
   await expect(page.locator('#health')).toContainText('not yet launched');
   expect(before.pads.some(label => label.includes('T−00:0'))).toBe(true);
+  // Only upcoming launches within 24 hours have pads.
+  const soon = data.launches.filter(l => l.net > before.time && l.net - before.time <= 86400000).length;
+  expect(before.pads.length).toBe(soon);
   await expect(page.locator('#launch-detail')).toContainText(target.designator);
   await page.screenshot({ path: 'test-results/launch-prelaunch.png' });
   // Modeled ascent: vehicle flies, satellites stay hidden until insertion.
@@ -42,6 +45,8 @@ test('launch selection jumps to T−5 min, hides objects before liftoff and high
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.find(t => t?.includes('modeled')) ?? '')).toMatch(/modeled · \d+ km/);
   expect(await page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(0);
   await page.screenshot({ path: 'test-results/launch-ascent.png' });
+  // After liftoff the selected launch's pad is gone.
+  expect(await page.evaluate(() => catalogDiagnostics().pads.some(label => label.includes('T+')))).toBe(false);
   // With a real deployment time, satellites stay hidden until it.
   const deploy = (target.timeline ?? []).find(e => /Deployment|Payload Separation|Spacecraft Separation|Dragon Separation/.test(e.event) && !/End$/.test(e.event))?.t;
   if (deploy) {
@@ -79,4 +84,36 @@ test('live schedule polling is opt-in and merges Launch Library updates', async 
   await page.locator('[data-launch-list=upcoming]').click();
   await expect(page.locator('#launch-list')).toContainText('(moved)');
   expect(calls).toBe(1); expect(errors).toEqual([]);
+});
+
+test('pad and vehicle markers in front of Earth render steadily during playback (no depth flicker)', async ({ page }) => {
+  test.skip(!target, 'No flown launch with tracked objects inside cached coverage');
+  const { errors } = await start(page);
+  await page.locator('[data-launch-list=recent]').click();
+  await page.locator(`#launch-list [data-launch="${target.id}"]`).click(); await page.locator('[data-launch-jump]').click();
+  await page.locator('#epoch').fill(new Date(target.net + 240000).toISOString().slice(0, 19)); await page.locator('#jump').click();
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().ascent?.altitudeKm)).toBeGreaterThan(100);
+  await page.locator('#rate').selectOption('10'); await page.locator('#play').click();
+  let visible = 0, expected = 0;
+  for (let i = 0; i < 20; i++) {
+    const markers = await page.evaluate(() => catalogMarkerDiagnostics().filter(m => m.front));
+    const shot = (await page.screenshot({ type: 'png' })).toString('base64');
+    visible += await page.evaluate(async ({ shot, markers }) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + shot; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      // Same hue as the marker colour (cosine similarity) and reasonably bright anywhere in the 3x3 centre.
+      return markers.filter(m => {
+        const t = [1, 3, 5].map(k => parseInt(m.color.slice(k, k + 2), 16)), d = g.getImageData(Math.round(m.x) - 1, Math.round(m.y) - 1, 3, 3).data;
+        for (let k = 0; k < d.length; k += 4) {
+          const p = [d[k], d[k + 1], d[k + 2]], dot = p.reduce((s, x, j) => s + x * t[j], 0) / (Math.hypot(...p) * Math.hypot(...t) || 1);
+          if (dot > .985 && Math.max(...p) > 120) return true;
+        }
+        return false;
+      }).length;
+    }, { shot, markers });
+    expected += markers.length;
+  }
+  expect(expected).toBeGreaterThan(0);
+  expect(visible / expected).toBeGreaterThan(.97);
+  expect(errors).toEqual([]);
 });

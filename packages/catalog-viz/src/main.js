@@ -14,7 +14,7 @@ document.querySelector('#app').innerHTML=`
   <aside><div class="sidebar-intro"><small>EARTH SATELLITE CATALOG</small><div class="count"><strong id="count">—</strong><span>objects</span></div><p id="source-date">Loading CelesTrak snapshot…</p></div>
     <section><h2>Visible populations</h2><div id="groups" class="groups"></div></section>
     <section><h2>Interesting orbits</h2><p class="hint">View a preset to replace pinned paths and fit the camera.</p><div id="interesting"></div></section>
-    <section id="launch-section"><div class="section-title"><h2>Launches</h2><span id="launch-count"></span></div><p class="hint">Select a launch to highlight its objects and pad. Timeline ticks jump to just before T−0.</p><div id="launch-detail"></div>
+    <section id="launch-section"><div class="section-title"><h2>Launches</h2><span id="launch-count"></span></div><p class="hint">Pads appear for launches in the next 24 hours. Select a launch to show its modeled vehicle and objects; click the timeline near a tick to jump to just before T−0.</p><div id="launch-detail"></div>
       <div class="launch-tabs" role="group" aria-label="Launch list"><button data-launch-list="recent" aria-pressed="true">Recent</button><button data-launch-list="upcoming" aria-pressed="false">Upcoming</button></div><div id="launch-list" class="launch-list"></div>
       <label class="check"><input id="live-schedule" type="checkbox">Live schedule updates<span class="badge">LL2 · every 15 min</span></label><p id="schedule-status" class="hint"></p></section>
     <section><div class="section-title"><h2>Pinned paths</h2><span id="pin-count">0 / 8</span></div><p class="hint">Pin a satellite to show its path. Click a dot or search below.</p><div id="pinned"></div>
@@ -184,17 +184,12 @@ function renderTimeline(){
   const span=moon.end-moon.start;
   $('timeline-ticks').innerHTML=launches.filter(l=>l.net>=moon.start&&l.net<=moon.end).map(l=>`<button class="tick s-${statusClass(l.status)}${preciseNet(l)?'':' imprecise'}${selectedLaunch?.id===l.id?' selected':''}" style="left:${(100*(l.net-moon.start)/span).toFixed(3)}%" data-launch="${escape(l.id)}" title="${escape(`${l.name}\n${shortDate(l)} · ${l.statusName}`)}" aria-label="${escape(l.name)}"></button>`).join('');
 }
-// Pads with a launch within three days of the clock, plus the selected launch.
+// Pads only for launches that are still upcoming and within 24 hours of the clock;
+// a pad disappears at liftoff (the modeled vehicle takes over for a selected launch).
 function updatePads(){
-  if(!scene)return;const near=new Map();
-  for(const l of launches){
-    const dt=time-l.net,selected=selectedLaunch?.id===l.id;
-    if(!selected&&Math.abs(dt)>3*DAY)continue;
-    const key=`${l.pad.lat.toFixed(4)},${l.pad.lon.toFixed(4)}`,best=near.get(key);
-    if(!best||selected||(!best.selected&&Math.abs(dt)<Math.abs(time-best.launch.net)))near.set(key,{launch:l,selected});
-  }
-  scene.setPads([...near].map(([key,{launch:l,selected}])=>({key,lat:l.pad.lat,lon:l.pad.lon,emphasis:selected,
-    pulse:preciseNet(l)&&Math.abs(time-l.net)<20*60000?1:0,
+  if(!scene)return;
+  const soon=launches.filter(l=>l.net>time&&l.net-time<=DAY);
+  scene.setPads(soon.map(l=>({key:l.id,lat:l.pad.lat,lon:l.pad.lon,emphasis:selectedLaunch?.id===l.id,pulse:preciseNet(l)&&l.net-time<20*60000?1:0,
     text:`${l.rocket??l.name}${preciseNet(l)?` · ${countdown(time-l.net)}`:` · ${shortDate(l)}`}`})));
 }
 async function pollSchedule(){
@@ -321,7 +316,7 @@ async function init(){
     $('frame-caption').textContent=frame==='inertial'?'Earth-centered · J2000-like axes':'Earth-centered · Moon-aligned axes';
   };
   document.querySelectorAll('[data-fit]').forEach(button=>button.onclick=()=>scene.fit(button.dataset.fit));$('xy').onclick=()=>scene.xy();
-  $('lagrange').onchange=()=>scene.lagrange.forEach(({marker})=>marker.visible=$('lagrange').checked);
+  $('lagrange').onchange=()=>{scene.lagrangeVisible=$('lagrange').checked;};
   $('moon-orbit').onchange=()=>scene.moonOrbit.visible=$('moon-orbit').checked;
   let pointer;
   scene.renderer.domElement.addEventListener('pointerdown',event=>{if(event.button===0)pointer=[event.clientX,event.clientY];});
@@ -347,6 +342,10 @@ async function init(){
   window.catalogCameraDiagnostics=()=>({position:scene.camera.position.toArray(),quaternion:scene.camera.quaternion.toArray(),
     rotationPivot:scene.controls.rotationPivot?.toArray(),focus:scene.focus.toArray(),fov:scene.camera.fov,aspect:scene.camera.aspect,near:scene.camera.near,far:scene.camera.far,
     moon:Array.from(scene.displayPosition(scene.moonState).slice(0,3),x=>x/384400)});
+  // Screen positions of pad/track markers in front of Earth and the Moon (browser checks).
+  window.catalogMarkerDiagnostics=()=>{const rect=scene.renderer.domElement.getBoundingClientRect();return [...scene.pads.values(),...scene.tracks.values()].filter(m=>m.marker.visible).map(m=>{
+    const world=m.marker.getWorldPosition(new scene.earth.position.constructor()),p=world.clone().project(scene.camera);
+    return {x:rect.left+(p.x+1)*rect.width/2,y:rect.top+(1-p.y)*rect.height/2,front:!scene.occluded(world)&&Math.abs(p.x)<1&&Math.abs(p.y)<1,color:'#'+m.marker.material.color.getHexString()};});};
   window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,ascent:ascent?{start:ascentSeries.start,end:ascentSeries.end,altitudeKm:ascent.altitudeKm,crossPlaneKm:ascent.crossPlaneKm}:null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackLabels:[...scene.tracks.values()].map(t=>t.label.el.textContent),trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
   requestAnimationFrame(tick);
 }
