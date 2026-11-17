@@ -124,3 +124,25 @@ test('pad and vehicle markers in front of Earth render steadily during playback 
   expect(visible / expected).toBeGreaterThan(.97);
   expect(errors).toEqual([]);
 });
+
+test('a GTO launch replays with the rocket body defining a transfer-orbit ascent', async ({ page }) => {
+  const gto = data.launches.find(l => l.mission?.orbit === 'GTO' && l.designator && l.net - 600000 > start0 && l.net < stop0 &&
+    data.recentRecords.some(r => r.OBJECT_ID.startsWith(l.designator) && data.satcat[r.OBJECT_ID]?.type === 'R/B'));
+  test.skip(!gto, 'No GTO launch with a catalogued rocket body inside coverage');
+  const { errors } = await start(page);
+  await page.locator('[data-launch-list=recent]').click();
+  const item = page.locator(`#launch-list [data-launch="${gto.id}"]`);
+  if (!await item.count()) { await page.locator('#epoch').fill(new Date(gto.net + 86400000).toISOString().slice(0, 19)); await page.locator('#jump').click(); }
+  await page.locator(`#launch-list [data-launch="${gto.id}"]`).click();
+  await expect(page.locator('[data-launch-jump]')).toBeEnabled();
+  await page.locator('[data-launch-jump]').click();
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().ascent?.orbitSource)).toBe('rocket body');
+  const a = await page.evaluate(() => catalogDiagnostics().ascent);
+  expect(a.perigeeKm).toBeLessThan(400); expect(a.apogeeKm).toBeGreaterThan(30000);
+  await expect(page.locator('#launch-detail')).toContainText('transfer orbit');
+  await page.locator('#epoch').fill(new Date(a.insertionTime + 3 * 3600000).toISOString().slice(0, 19)); await page.locator('#jump').click();
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().trackLabels.find(t => t.includes('modeled')) ?? '')).toMatch(/modeled · [\d,]+ km/);
+  await page.getByRole('button', { name: 'GEO', exact: true }).click();
+  await page.screenshot({ path: 'test-results/launch-gto.png' });
+  expect(errors).toEqual([]);
+});

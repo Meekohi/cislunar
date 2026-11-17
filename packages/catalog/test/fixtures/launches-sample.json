@@ -2196,5 +2196,57 @@
     "relative_time": "PT22H32M34S"
    }
   ]
+ },
+ "gslv": {
+  "note": "GSLV Mk II IRNSS-1L (NVS-03): CelesTrak last-30-days GP records fetched 2026-11-17; R/B stays in GTO, payload since raised to ~35,700 km.",
+  "launch": {
+   "net": 1793384460000,
+   "lat": 13.7199,
+   "lon": 80.2304
+  },
+  "records": [
+   {
+    "OBJECT_NAME": "NVS-03 (IRNSS-1L)",
+    "OBJECT_ID": "2026-245A",
+    "EPOCH": "2026-11-16T05:46:55.002432",
+    "MEAN_MOTION": 1.00275971,
+    "ECCENTRICITY": 0.00178528,
+    "INCLINATION": 29.923,
+    "RA_OF_ASC_NODE": 253.8406,
+    "ARG_OF_PERICENTER": 185.8523,
+    "MEAN_ANOMALY": 174.1439,
+    "EPHEMERIS_TYPE": 0,
+    "CLASSIFICATION_TYPE": "U",
+    "NORAD_CAT_ID": 101228,
+    "ELEMENT_SET_NO": 999,
+    "REV_AT_EPOCH": 21,
+    "BSTAR": 0,
+    "MEAN_MOTION_DOT": -2.81e-06,
+    "MEAN_MOTION_DDOT": 0
+   },
+   {
+    "OBJECT_NAME": "GSLV R/B",
+    "OBJECT_ID": "2026-245B",
+    "EPOCH": "2026-11-16T03:06:06.929568",
+    "MEAN_MOTION": 2.17972748,
+    "ECCENTRICITY": 0.73993373,
+    "INCLINATION": 20.6121,
+    "RA_OF_ASC_NODE": 249.4704,
+    "ARG_OF_PERICENTER": 189.2174,
+    "MEAN_ANOMALY": 139.7137,
+    "EPHEMERIS_TYPE": 0,
+    "CLASSIFICATION_TYPE": "U",
+    "NORAD_CAT_ID": 101229,
+    "ELEMENT_SET_NO": 999,
+    "REV_AT_EPOCH": 37,
+    "BSTAR": 0.00215024,
+    "MEAN_MOTION_DOT": 0.00109006,
+    "MEAN_MOTION_DDOT": -1.33708e-07
+   }
+  ],
+  "types": {
+   "2026-245A": "PAY",
+   "2026-245B": "R/B"
+  }
  }
 }

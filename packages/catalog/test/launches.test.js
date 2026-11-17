@@ -101,3 +101,21 @@ test('climb profile matches median Falcon webcast telemetry (27 ascents) within 
     assert.ok(Math.abs(p.downrange - downrange) < .06, `downrange at ${s}: ${p.downrange} vs ${downrange}`);
   }
 });
+
+test('GTO launch: the rocket body defines the insertion ellipse; ascent climbs to its perigee and coasts to apogee', async () => {
+  const { ascentModel, ephemeris } = await import('../src/index.js');
+  const { launch: { net, lat, lon }, records, types } = fixture.gslv;
+  const { objects } = compileCatalog(records), at = t => o => satelliteState(o, t);
+  const stages = objects.filter(o => types[o.record.OBJECT_ID] === 'R/B'), payloads = objects.filter(o => types[o.record.OBJECT_ID] === 'PAY');
+  const t0 = net + 1000e3;
+  const model = ascentModel({ lat, lon, net, groupStates: payloads.map(at(t0)), insertionStates: stages.map(at(t0)) });
+  assert.equal(model.orbitSource, 'rocket body'); assert.equal(model.insertionAtPerigee, true); assert.equal(model.transferAssumed, false);
+  assert.ok(Math.abs(model.perigeeKm - 150) < 30 && Math.abs(model.apogeeKm - 37866) < 300, `${model.perigeeKm} x ${model.apogeeKm}`);
+  assert.ok(Math.abs(model.crossPlaneKm) < 300);
+  const series = ephemeris(model), r = t => Math.hypot(...series.stateAt(t).slice(0, 3)) - 6378.137;
+  assert.ok(Math.abs(r(model.insertionTime) - model.perigeeKm) < 1);
+  assert.ok(Math.abs(r(series.end) - model.apogeeKm) / model.apogeeKm < .01, `coast ends at ${r(series.end)} km`);
+  // Without the rocket body, the raised payload alone triggers an assumed transfer orbit, not a 36,000 km climb in minutes.
+  const fallback = ascentModel({ lat, lon, net, groupStates: payloads.map(at(t0)) });
+  assert.equal(fallback.transferAssumed, true); assert.ok(Math.abs(fallback.perigeeKm - 200) < 1e-6 && fallback.apogeeKm > 35000);
+});

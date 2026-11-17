@@ -23,7 +23,9 @@ if (!catalog || Date.now() - Date.parse(catalog.fetchedAt) >= 7_200_000) {
 } else console.log('Keeping cached GP catalog: minimum refresh interval is two hours.');
 
 const day = 86_400_000, midnight = Math.floor(Date.parse(catalog.fetchedAt) / day) * day;
-const start = new Date(midnight - 3 * day).toISOString().slice(0, 10);
+// Start a month back so launches cached in launches.json (which reaches 30 days before
+// this window) can be replayed from liftoff.
+const start = new Date(midnight - 33 * day).toISOString().slice(0, 10);
 const stop = new Date(midnight + 29 * day).toISOString().slice(0, 10);
 let cached;
 try { cached = JSON.parse(await readFile(new URL('ephemerides.json', dir), 'utf8')); } catch { /* first download */ }

@@ -27,9 +27,14 @@ self.onmessage = async ({ data }) => {
       });
       self.postMessage({ type: 'paths', request: data.request, time: data.time, horizon: data.horizon, paths });
     } else if (data.type === 'ascent') {
-      const { designator, net, lat, lon, seconds = ASCENT.seconds, coastSeconds = ASCENT.coastSeconds } = data, insertion = net + seconds * 1000;
-      const groupStates = objects.filter(o => o.designator === designator).map(o => satelliteState({ ...o, launch: null }, insertion));
-      self.postMessage({ type: 'ascent', request: data.request, designator, model: ascentModel({ lat, lon, net, groupStates, seconds, coastSeconds }) });
+      const { designator, net, lat, lon, seconds, coastSeconds = ASCENT.coastSeconds, stageIds = [], payloadLaunchFromModel } = data;
+      // Plane/orbit sampled near insertion (the model refines the insertion time itself).
+      const sampleAt = net + (seconds ?? ASCENT.seconds) * 1000, group = objects.filter(o => o.designator === designator);
+      const stateAt = o => satelliteState({ ...o, launch: null }, sampleAt), stages = new Set(stageIds);
+      const model = ascentModel({ lat, lon, net, groupStates: group.filter(o => !stages.has(o.id)).map(stateAt), insertionStates: group.filter(o => stages.has(o.id)).map(stateAt), seconds, coastSeconds });
+      // Without a real deployment time, objects appear at the modeled insertion.
+      if (payloadLaunchFromModel) for (const o of group) o.launch = model.insertionTime;
+      self.postMessage({ type: 'ascent', request: data.request, designator, model, relaunched: !!payloadLaunchFromModel });
     } else if (data.type === 'custom') {
       const orbit = numericalOrbit({ ...data.settings, moon, sun });
       self.postMessage({ type: 'custom', orbit, ms: performance.now() - started });

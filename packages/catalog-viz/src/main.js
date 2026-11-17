@@ -138,7 +138,11 @@ function selectLaunch(id,{jump=false}={}){
   selectedLaunch=launch&&selectedLaunch?.id===launch.id&&!jump?null:launch;
   scene.highlightLaunch(selectedLaunch?.designator&&launchIndex.has(selectedLaunch.designator)?launchIndex.get(selectedLaunch.designator):-1);
   ascentRequest++;ascent=ascentSeries=null;scene.removeTrack('ascent');
-  if(selectedLaunch&&launchObjects(selectedLaunch).length){const plan=launchPlan(selectedLaunch);worker.postMessage({type:'ascent',request:ascentRequest,designator:selectedLaunch.designator,net:selectedLaunch.net,lat:selectedLaunch.pad.lat,lon:selectedLaunch.pad.lon,seconds:plan.insertion,coastSeconds:plan.coastSeconds});}
+  if(selectedLaunch&&launchObjects(selectedLaunch).length){
+    const plan=launchPlan(selectedLaunch),stageIds=launchObjects(selectedLaunch).filter(i=>launchData?.satcat?.[objects[i].record?.OBJECT_ID]?.type==='R/B').map(i=>objects[i].id);
+    worker.postMessage({type:'ascent',request:ascentRequest,designator:selectedLaunch.designator,net:selectedLaunch.net,lat:selectedLaunch.pad.lat,lon:selectedLaunch.pad.lon,
+      seconds:plan.events.insertion??undefined,coastSeconds:plan.events.deployEnd!==null?plan.coastSeconds:undefined,stageIds,payloadLaunchFromModel:plan.events.deployStart===null});
+  }
   if(selectedLaunch&&jump){
     const target=selectedLaunch.net-5*60000;
     if(target>=moon.start&&target<moon.end){seek(target);scene.fit('earth');}
@@ -164,8 +168,20 @@ function launchDetail(launch){
     ${launch.mission?.orbit?`<dt>Target</dt><dd>${escape(launch.mission.orbit)}${launch.mission.type?` · ${escape(launch.mission.type)}`:''}</dd>`:''}
     <dt>Objects</dt><dd>${launch.designator?`${launch.designator} · `:''}${objectsText}</dd></dl>
     ${launchEventsHTML(launch)}
-    ${members.length&&earliest?(()=>{const plan=launchPlan(launch),real=plan.events.insertion!==null;return `<p class="hint"><b>Modeled vehicle path</b> (yellow): orbital plane and ${ascent?`${Math.round(ascent.altitudeKm)} km `:''}altitude from this group's elements; insertion at ${clock(plan.insertion)} (${real?'real SECO time from Launch Library':'median of 27 Falcon ascents; no timeline for this launch'}); climb shape and ${Math.round(ASCENT.downrangeKmPerSecond*plan.insertion).toLocaleString()} km downrange calibrated to Falcon webcast telemetry. No public ascent trajectory exists. Satellites appear at ${plan.events.deployStart!==null?`the real deployment time, ${clock(plan.deployStart)}`:`insertion, ${clock(plan.insertion)}`}, back-propagated from elements ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so their position along the orbit near launch is uncertain.</p>`;})():''}
+    ${members.length&&earliest?ascentNote(launch,members,earliest):''}
     <div class="launch-actions"><button data-launch-jump ${inCoverage?'':'disabled title="Outside cached coverage"'}>Go to T−5 min</button><button data-launch-pin ${members.length?'':'disabled'}>Pin payloads</button></div></div>`;
+}
+function ascentNote(launch,members,earliest){
+  const plan=launchPlan(launch),real=plan.events.insertion!==null,a=ascent&&ascentSeries?ascent:null;
+  if(!a)return '<p class="hint">Computing modeled vehicle path…</p>';
+  const insertion=(a.insertionTime-launch.net)/1000,km=x=>Math.round(x).toLocaleString();
+  const orbit=a.eccentricity>.05?`${km(a.perigeeKm)} × ${km(a.apogeeKm)} km transfer orbit`:`${km(a.altitudeKm)} km orbit`;
+  const source=a.transferAssumed?`<b>assumed</b> (payloads have since raised their orbits and no rocket body is catalogued): 200 km perigee up to their current altitude`:
+    a.orbitSource==='rocket body'?`from the catalogued <b>rocket body</b>, which stays in the orbit it was injected into`:`from this group's elements`;
+  const when=real?'real SECO time from Launch Library':a.insertionAtPerigee?'estimated from the rocket body\'s perigee, '+km(a.assumptions.downrangeKm)+' km downrange, at the telemetry downrange rate':'median of 27 Falcon ascents; no timeline for this launch';
+  const raised=members.filter(i=>launchData?.satcat?.[objects[i].record?.OBJECT_ID]?.type==='PAY'&&objects[i].group!=='LEO').length&&a.eccentricity>.05;
+  return `<p class="hint"><b>Modeled vehicle path</b> (yellow): ${orbit} ${source}. Insertion at ${clock(insertion)} (${when}); climb shape calibrated to Falcon webcast telemetry. No public ascent trajectory exists.
+    Satellites appear at ${plan.events.deployStart!==null?`the real deployment time, ${clock(plan.deployStart)}`:`insertion, ${clock(insertion)}`}, back-propagated from elements ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so their position near launch is uncertain.${raised?' <b>The payload\'s elements describe its orbit after its own raising maneuvers;</b> until then it travelled with the rocket body on the transfer orbit.':''}</p>`;
 }
 function launchEventsHTML(launch){
   const keep=/^(Max-Q|MECO|Stage 2 Separation|SECO|SES|Fairing|Starlink Deployment|Payload|Dragon Separation|Kick Stage|Orbital Insertion|Stage 1 Landing$|Starship Landing$|Starship Catch)/;
@@ -269,6 +285,7 @@ async function init(){
       $('path-note').textContent=(data.paths.some(p=>p.limited)||horizon>DAY)?'Paths are clipped to source coverage; short-period paths use a shorter window to preserve detail.':'';
     } else if(data.type==='ascent'){
       if(data.request!==ascentRequest)return;ascent=data.model;ascentSeries=ephemeris(ascent);
+      if(data.relaunched){for(const i of launchObjects(selectedLaunch))objects[i].launch=ascent.insertionTime;seek(time);}
       scene.setTrack('ascent',`${selectedLaunch?.rocket??'Vehicle'} · modeled`,ascent.samples.map(r=>[r[0],r.slice(1)]),'#ffd37a',{altitude:true});launchListKey='';renderLaunches();
     } else if(data.type==='custom'){
       custom=data.orbit;customSeries=ephemeris(custom);scene.setTrack('custom','Test spacecraft',custom.samples.map(r=>[r[0],r.slice(1)]),'#ffb787',{altitude:true});
@@ -349,7 +366,7 @@ async function init(){
   window.catalogMarkerDiagnostics=()=>{const rect=scene.renderer.domElement.getBoundingClientRect();return [...scene.pads.values(),...scene.tracks.values()].filter(m=>m.marker.visible).map(m=>{
     const world=m.marker.getWorldPosition(new scene.earth.position.constructor()),p=world.clone().project(scene.camera);
     return {x:rect.left+(p.x+1)*rect.width/2,y:rect.top+(1-p.y)*rect.height/2,front:!scene.occluded(world)&&Math.abs(p.x)<1&&Math.abs(p.y)<1,behind:scene.occluded(world),opacity:m.marker.material.opacity,label:{hidden:m.label.el.hidden,behind:m.label.el.classList.contains('behind'),text:m.label.el.textContent},color:'#'+m.marker.material.color.getHexString()};});};
-  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,ascent:ascent?{start:ascentSeries.start,end:ascentSeries.end,altitudeKm:ascent.altitudeKm,crossPlaneKm:ascent.crossPlaneKm}:null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackLabels:[...scene.tracks.values()].map(t=>t.label.el.textContent),trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
+  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,ascent:ascent?{start:ascentSeries.start,end:ascentSeries.end,altitudeKm:ascent.altitudeKm,crossPlaneKm:ascent.crossPlaneKm,perigeeKm:ascent.perigeeKm,apogeeKm:ascent.apogeeKm,orbitSource:ascent.orbitSource,insertionTime:ascent.insertionTime}:null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackLabels:[...scene.tracks.values()].map(t=>t.label.el.textContent),trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
   requestAnimationFrame(tick);
 }
 init().catch(error=>{$('loading').textContent=`Unable to start: ${error.message}`;message(error.message);});

@@ -115,39 +115,78 @@ export function ascentProfile(s, { altitudeKnee = ASCENT.altitudeKnee, downrange
   const c = Math.min(1, Math.max(0, s)), x = Math.min(1, c / altitudeKnee);
   return { altitude: x * x * (3 - 2 * x), downrange: c ** downrangeExponent };
 }
-export function ascentModel({ lat, lon, net, groupStates, ...options }) {
-  const { seconds, downrangeKmPerSecond, altitudeKnee, downrangeExponent, coastSeconds, stepSeconds } = { ...ASCENT, ...options };
-  const downrangeKm = downrangeKmPerSecond * seconds;
-  const states = groupStates.filter(Boolean);
-  if (!states.length) throw new Error('No group states to define an orbital plane');
+// insertionStates: optional states of the launch's rocket bodies (R/B) at insertion. An
+// upper stage stays in the orbit it was injected into, so when present its elements give the
+// real insertion orbit (plane, perigee, apogee, perigee direction), e.g. a GTO.
+export function ascentModel({ lat, lon, net, groupStates, insertionStates = [], ...options }) {
+  const { downrangeKmPerSecond, altitudeKnee, downrangeExponent, coastSeconds, stepSeconds } = { ...ASCENT, ...options };
+  const mu = 398600.4418, R = 6378.137;
   const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
   const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
   const unit = a => { const m = Math.hypot(...a); return a.map(x => x / m); };
-  const tIns = net + seconds * 1000;
-  const h = unit(states.reduce((sum, s) => sum.map((x, i) => x + unit(cross(s, s.slice(3)))[i]), [0, 0, 0]));
-  const radius = states.reduce((sum, s) => sum + Math.hypot(s[0], s[1], s[2]), 0) / states.length;
-  const padAtInsertion = padPosition(lat, lon, tIns), crossPlaneKm = dot(padAtInsertion, h);
-  const u = unit(padAtInsertion.map((x, i) => x - crossPlaneKm * h[i])), w = cross(h, u), theta = downrangeKm / 6378.137;
-  const insertion = u.map((x, i) => Math.cos(theta) * x + Math.sin(theta) * w[i]), along = cross(h, insertion);
-  const slerp = (a, b, f) => {
-    const omega = Math.acos(Math.min(1, Math.max(-1, dot(a, b))));
-    if (omega < 1e-9) return a;
-    return a.map((x, i) => (Math.sin((1 - f) * omega) * x + Math.sin(f * omega) * b[i]) / Math.sin(omega));
-  };
-  const position = time => {
-    const dt = (time - net) / 1000;
-    if (dt <= seconds) {
-      const s = Math.max(0, dt / seconds), pad = padPosition(lat, lon, time), r0 = Math.hypot(...pad);
-      const profile = ascentProfile(s, { altitudeKnee, downrangeExponent }), r = r0 + (radius - r0) * profile.altitude;
-      return slerp(unit(pad), insertion, profile.downrange).map(v => v * r);
-    }
-    const angle = Math.sqrt(398600.4418 / radius ** 3) * (dt - seconds);
-    return insertion.map((x, i) => radius * (Math.cos(angle) * x + Math.sin(angle) * along[i]));
-  };
-  const samples = [], end = net + (seconds + coastSeconds) * 1000;
-  for (let time = net; time <= end; time += stepSeconds * 1000) {
-    const a = position(time - 500), b = position(time + 500);
-    samples.push([time, ...position(time), ...b.map((x, i) => (x - a[i]) / 1)]);
+  const stages = insertionStates.filter(Boolean), payloads = groupStates.filter(Boolean);
+  const states = stages.length ? stages : payloads;
+  if (!states.length) throw new Error('No group states to define an orbital plane');
+  const source = stages.length ? 'rocket body' : 'payloads';
+  // Mean orbit of the chosen states: plane, semi-major axis, eccentricity vector.
+  const mean = k => states.reduce((sum, s) => sum + k(s), 0) / states.length;
+  let h = unit(states.reduce((sum, s) => sum.map((x, i) => x + unit(cross(s, s.slice(3)))[i]), [0, 0, 0]));
+  const a = mean(s => 1 / (2 / Math.hypot(s[0], s[1], s[2]) - dot(s.slice(3), s.slice(3)) / mu));
+  const evec = [0, 1, 2].map(i => mean(s => { const r = Math.hypot(s[0], s[1], s[2]), v = s.slice(3), hv = cross(s, v); return cross(v, hv)[i] / mu - s[i] / r; }));
+  let e = Math.hypot(...evec), rp = a * (1 - e), ra = a * (1 + e), transferAssumed = false;
+  const padNow = padPosition(lat, lon, net);
+  if (!stages.length && rp - R > 2000) {
+    // Payloads already raised themselves (e.g. now in GEO) and no stage is catalogued: assume a
+    // transfer orbit from a 200 km perigee to their current radius, launched due east if the pad
+    // is far from their present plane.
+    transferAssumed = true; rp = R + 200; ra = a * (1 + e); e = (ra - rp) / (ra + rp);
+    if (Math.abs(dot(padNow, h)) > 1000) h = unit(cross(unit(padNow), unit(cross([0, 0, 1], padNow))));
   }
-  return { samples, insertionTime: tIns, altitudeKm: radius - 6378.137, crossPlaneKm, assumptions: { seconds, downrangeKm, coastSeconds, calibration: ASCENT.calibration } };
+  const elliptical = e > .05;
+  // Insertion point: the real perigee direction when it lies 5-90 deg downrange of the pad,
+  // otherwise the telemetry downrange rate times the insertion time.
+  const pu = unit(padNow.map((x, i) => x - dot(padNow, h) * h[i])), pw = cross(h, pu);
+  const perigeeAngle = elliptical && !transferAssumed ? Math.atan2(dot(evec, pw), dot(evec, pu)) : NaN;
+  const usePerigee = perigeeAngle > 5 * Math.PI / 180 && perigeeAngle < Math.PI / 2;
+  const seconds = options.seconds ?? (usePerigee ? perigeeAngle * R / downrangeKmPerSecond : ASCENT.seconds);
+  const tIns = net + seconds * 1000, padAtInsertion = padPosition(lat, lon, tIns), crossPlaneKm = dot(padAtInsertion, h);
+  const u = unit(padAtInsertion.map((x, i) => x - crossPlaneKm * h[i])), w = cross(h, u);
+  const theta = usePerigee ? perigeeAngle : downrangeKmPerSecond * seconds / R;
+  const insertionDir = u.map((x, i) => Math.cos(theta) * x + Math.sin(theta) * w[i]);
+  const insertionRadius = elliptical ? rp : a;
+  const speed = Math.sqrt(mu * (2 / insertionRadius - 1 / (elliptical ? (rp + ra) / 2 : a)));
+  const insertionState = [...insertionDir.map(x => x * insertionRadius), ...cross(h, insertionDir).map(x => x * speed)];
+  const slerp = (p, q, f) => {
+    const omega = Math.acos(Math.min(1, Math.max(-1, dot(p, q))));
+    if (omega < 1e-9) return p;
+    return p.map((x, i) => (Math.sin((1 - f) * omega) * x + Math.sin(f * omega) * q[i]) / Math.sin(omega));
+  };
+  const ascentPosition = time => {
+    const s = Math.max(0, (time - net) / 1000 / seconds), pad = padPosition(lat, lon, time), r0 = Math.hypot(...pad);
+    const profile = ascentProfile(s, { altitudeKnee, downrangeExponent }), r = r0 + (insertionRadius - r0) * profile.altitude;
+    return slerp(unit(pad), insertionDir, profile.downrange).map(v => v * r);
+  };
+  // Coast: two-body RK4 from the insertion state; elliptical orbits are shown at least to apogee.
+  const period = 2 * Math.PI * Math.sqrt(((elliptical ? (rp + ra) / 2 : a)) ** 3 / mu);
+  const coast = Math.min(12 * 3600, Math.max(coastSeconds, elliptical ? period / 2 : 0));
+  const accel = r => { const k = -mu / Math.hypot(r[0], r[1], r[2]) ** 3; return r.map(x => x * k); };
+  const deriv = y => [...y.slice(3), ...accel(y)];
+  const step = (y, dt) => {
+    const add = (p, q, f) => p.map((x, i) => x + q[i] * f);
+    const k1 = deriv(y), k2 = deriv(add(y, k1, dt / 2)), k3 = deriv(add(y, k2, dt / 2)), k4 = deriv(add(y, k3, dt));
+    return y.map((x, i) => x + dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+  };
+  const samples = [];
+  for (let time = net; time < tIns; time += stepSeconds * 1000) {
+    const p0 = ascentPosition(time - 500), p1 = ascentPosition(time + 500);
+    samples.push([time, ...ascentPosition(time), ...p1.map((x, i) => x - p0[i])]);
+  }
+  let y = insertionState;
+  for (let elapsed = 0; elapsed <= coast; elapsed += stepSeconds) {
+    samples.push([tIns + elapsed * 1000, ...y]);
+    for (let k = 0; k < 4; k++) y = step(y, stepSeconds / 4);
+  }
+  return { samples, insertionTime: tIns, altitudeKm: insertionRadius - R, perigeeKm: rp - R, apogeeKm: ra - R, eccentricity: e, crossPlaneKm,
+    orbitSource: source, transferAssumed, insertionAtPerigee: usePerigee,
+    assumptions: { seconds, downrangeKm: theta * R, coastSeconds: coast, calibration: ASCENT.calibration } };
 }
