@@ -52,4 +52,5 @@ if (cached?.start === start && cached?.stop === stop && cached.bodies.tess) {
   await save('ephemerides.json', { schemaVersion: 1, start, stop, bodies });
 }
 await import('./refresh-missions.js');
+await import('./refresh-launches.js');
 console.log(`${catalog.records.length} active catalog objects. Rebuild a production viewer to publish updated data.`);

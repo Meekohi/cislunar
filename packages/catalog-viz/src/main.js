@@ -1,6 +1,7 @@
 import { mountAppNavigation } from '@cislunar/app-shell';
-import { DAY, ephemeris, positionEphemeris, coveredState } from '@cislunar/catalog';
+import { DAY, ephemeris, positionEphemeris, coveredState, launchTimes, parseLaunchList, mergeLaunches } from '@cislunar/catalog';
 import { CatalogScene, COLORS } from './scene.js';
+import { statusClass, countdown, shortDate, preciseNet } from './launch-format.js';
 import './style.css';
 import { INTERESTING_ORBITS, MISSION_CONFIG } from './presets.js';
 
@@ -13,17 +14,21 @@ document.querySelector('#app').innerHTML=`
   <aside><div class="sidebar-intro"><small>EARTH SATELLITE CATALOG</small><div class="count"><strong id="count">—</strong><span>objects</span></div><p id="source-date">Loading CelesTrak snapshot…</p></div>
     <section><h2>Visible populations</h2><div id="groups" class="groups"></div></section>
     <section><h2>Interesting orbits</h2><p class="hint">View a preset to replace pinned paths and fit the camera.</p><div id="interesting"></div></section>
+    <section id="launch-section"><div class="section-title"><h2>Launches</h2><span id="launch-count"></span></div><p class="hint">Select a launch to highlight its objects and pad. Timeline ticks jump to just before T−0.</p><div id="launch-detail"></div>
+      <div class="launch-tabs" role="group" aria-label="Launch list"><button data-launch-list="recent" aria-pressed="true">Recent</button><button data-launch-list="upcoming" aria-pressed="false">Upcoming</button></div><div id="launch-list" class="launch-list"></div>
+      <label class="check"><input id="live-schedule" type="checkbox">Live schedule updates<span class="badge">LL2 · every 15 min</span></label><p id="schedule-status" class="hint"></p></section>
     <section><div class="section-title"><h2>Pinned paths</h2><span id="pin-count">0 / 8</span></div><p class="hint">Pin a satellite to show its path. Click a dot or search below.</p><div id="pinned"></div>
       <label class="field">Path window each side <select id="horizon"><option value="600">10 minutes</option><option value="3600" selected>1 hour</option><option value="21600">6 hours</option><option value="86400">24 hours</option><option value="259200">3 days</option><option value="604800">7 days</option><option value="1209600">14 days</option></select></label>
       <p id="path-note" class="hint"></p><div class="legend"><span><i class="past"></i>Earlier prediction</span><span><i class="future"></i>Forecast</span></div></section>
     <section><label class="search-label" for="search">Find a satellite</label><input id="search" type="search" placeholder="Name or NORAD ID…" autocomplete="off"><p id="search-count" class="hint"></p><div id="results" class="results"></div></section>
     <section><h2>Mission trajectories & references</h2><div id="missions"></div><label class="check"><input id="lagrange" type="checkbox" checked>L1–L5 <span class="badge">approximate</span></label><label class="check"><input id="moon-orbit" type="checkbox" checked>Moon orbit reference</label></section>
     <details><summary>Add a test spacecraft</summary><p class="hint">Circular Earth seed in J2000 axes. Numerically propagated with Earth, Moon and Sun point masses; no drag or J2.</p><form id="custom-form"><div class="fields"><label class="field">Altitude · km<input id="altitude" type="number" min="150" max="100000" value="400" required></label><label class="field">Inclination · °<input id="inclination" type="number" min="0" max="180" step="0.1" value="51.6" required></label></div><button id="add-custom" type="submit">Propagate 24 hours</button><button id="remove-custom" type="button" hidden>Remove</button><p id="custom-status" class="hint"></p></form></details>
-    <details><summary>Data & accuracy</summary><p>SGP4 predictions from CelesTrak GP elements, aligned to J2000-like axes. Positions are not live telemetry. Age beyond 7 days is flagged, not an accuracy guarantee.</p><p>Moon, Sun, LRO and TESS use cached JPL Horizons ICRF vectors. ARTEMIS P1/P2 use SSCWeb long-term predictions in J2000 axes, with velocities estimated from positions. These are not reconstructed current orbits. The rotating view follows the actual Moon; Lagrange markers are instantaneous circular-model approximations.</p><p id="coverage"></p><p>Catalog refresh: <code>npm run data:refresh:catalog</code></p><a href="https://celestrak.org/NORAD/documentation/gp-data-formats.php" target="_blank" rel="noreferrer">CelesTrak GP documentation ↗</a><br><a href="https://ssd.jpl.nasa.gov/horizons/manual.html" target="_blank" rel="noreferrer">JPL Horizons documentation ↗</a></details>
+    <details><summary>Data & accuracy</summary><p>SGP4 predictions from CelesTrak GP elements, aligned to J2000-like axes. Positions are not live telemetry. Age beyond 7 days is flagged, not an accuracy guarantee.</p><p>Moon, Sun, LRO and TESS use cached JPL Horizons ICRF vectors. ARTEMIS P1/P2 use SSCWeb long-term predictions in J2000 axes, with velocities estimated from positions. These are not reconstructed current orbits. The rotating view follows the actual Moon; Lagrange markers are instantaneous circular-model approximations.</p><p>Launch schedule and pads from The Space Devs Launch Library 2; objects are grouped by international designator. Recently launched objects come from CelesTrak's last-30-days GP group, or, where no official elements exist yet, SpaceX-supplied Starlink ephemerides (CelesTrak SupGP, temporary IDs). Objects are hidden before their launch; positions soon after liftoff extrapolate the earliest available elements and are not ascent tracking.</p><p id="launch-provenance"></p><p id="coverage"></p><p>Catalog refresh: <code>npm run data:refresh:catalog</code></p><a href="https://celestrak.org/NORAD/documentation/gp-data-formats.php" target="_blank" rel="noreferrer">CelesTrak GP documentation ↗</a><br><a href="https://ssd.jpl.nasa.gov/horizons/manual.html" target="_blank" rel="noreferrer">JPL Horizons documentation ↗</a><br><a href="https://ll.thespacedevs.com/docs/" target="_blank" rel="noreferrer">Launch Library 2 documentation ↗</a></details>
     <button id="export" class="export">Export pinned states & sources ↓</button>
   </aside>
   <main><div class="toolbar"><div class="camera-buttons" role="group" aria-label="Camera"><button data-fit="earth">Earth</button><button data-fit="geo">GEO</button><button data-fit="moon">Moon</button><button data-fit="system">System</button><button id="xy">XY</button></div><span id="frame-caption">Earth-centered · J2000-like axes</span></div>
     <div id="viewport"><div id="loading">Loading dated ephemerides and satellite elements…</div><div class="view-help">Drag body or orbital plane to rotate · right-drag to pan · scroll to zoom at cursor</div></div>
+    <div id="timeline" class="timeline" title="Click to jump to a UTC time"><div class="timeline-track"></div><div id="timeline-ticks"></div><div id="timeline-cursor" class="timeline-cursor"></div></div>
     <div class="transport"><button id="play" class="primary" disabled>Pause</button><label>Rate<select id="rate"><option value="1">1× real time</option><option value="10">10×</option><option value="60">60×</option><option value="300">300×</option><option value="1000">1,000×</option></select></label><div class="clock"><strong id="clock">—</strong><span id="clock-status">Preparing propagation worker</span></div><button id="snapshot">Snapshot epoch</button><button id="now">Now</button></div>
     <div class="date-row"><label for="epoch">Jump to UTC</label><input id="epoch" type="datetime-local" step="1"><button id="jump">Go</button><span id="performance"></span></div>
     <div id="message" role="status" aria-live="polite"></div><footer><span id="health">Loading…</span><span>Markers enlarged · bodies to scale</span></footer>
@@ -34,6 +39,7 @@ let scene,worker,snapshot,ephemerides,moon,sun,lro,missionData,objects=[],indexB
 let pair=null,nextPair=null,batchPending=false,batchRequest=0,pathsRequest=0,pathsPending=false,lastPaths=-Infinity,pathRefreshAfter=horizon*.2;
 let custom=null,customSeries=null,lastUI=0,frameCount=0,fps=0,previousFrame=performance.now();
 const missions=new Map();
+let launchData=null,launches=[],launchIndex=new Map(),objectsByPrefix=new Map(),recordSource=new Map(),allRecords=[],selectedLaunch=null,launchListMode='recent',launchListKey='',scheduleTimer=null;
 const pins=new Set(),groups=new Set(['LEO','MEO','GEO','HEO']);
 function message(text){$('message').textContent=text;}
 function span(){return Math.min(120,Math.max(10,speed*.7))*1000;}
@@ -51,13 +57,13 @@ function renderGroups(){
   $('groups').onchange=event=>{event.target.checked?groups.add(event.target.value):groups.delete(event.target.value);scene.filter(groups);renderResults();updateUI();};
 }
 function renderResults(){
-  const query=$('search').value.trim().toLowerCase(),matches=objects.filter(o=>groups.has(o.group)&&(!query||o.name.toLowerCase().includes(query)||o.id.includes(query)));
+  const query=$('search').value.trim().toLowerCase(),matches=objects.filter(o=>groups.has(o.group)&&(!query||o.name.toLowerCase().includes(query)||o.id.includes(query)||o.designator?.includes(query)));
   $('search-count').textContent=`${matches.length.toLocaleString()} matches${matches.length>60?' · showing first 60':''}`;
-  $('results').innerHTML=matches.slice(0,60).map(o=>`<label class="result"><input type="checkbox" value="${o.id}" ${pins.has(o.id)?'checked':''}><span><strong>${escape(o.name)}</strong><small>${o.id} · ${o.group}</small></span></label>`).join('');
+  $('results').innerHTML=matches.slice(0,60).map(o=>`<label class="result"><input type="checkbox" value="${o.id}" ${pins.has(o.id)?'checked':''}><span><strong>${escape(o.name)}</strong><small>${o.id} · ${o.group}${o.designator?` · ${o.designator}`:''}${recordSource.get(o.id)==='supplemental'?' · SpaceX SupGP':''}</small></span></label>`).join('');
 }
 function renderPins(){
   $('pin-count').textContent=`${pins.size} / 8`;
-  $('pinned').innerHTML=[...pins].map(id=>{const o=objects[indexById.get(id)],age=(time-o.epoch)/DAY;return `<div class="pin"><div><strong>${escape(o.name)}</strong><small>${o.id} · ${o.group} · ${age<0?'epoch ahead':'element age'} ${Math.abs(age).toFixed(1)} d${Math.abs(age)>7?' · STALE':''}</small><small>Epoch ${format(o.epoch)}</small></div><button data-remove="${id}" aria-label="Unpin ${escape(o.name)}">×</button></div>`;}).join('')||'<p class="hint">No satellite paths pinned.</p>';
+  $('pinned').innerHTML=[...pins].map(id=>{const o=objects[indexById.get(id)],age=(time-o.epoch)/DAY;return `<div class="pin"><div><strong>${escape(o.name)}</strong><small>${o.id} · ${o.group}${recordSource.get(o.id)==='supplemental'?' · SpaceX SupGP':''}${o.launch&&time<o.launch?' · NOT YET LAUNCHED':''} · ${age<0?'epoch ahead':'element age'} ${Math.abs(age).toFixed(1)} d${Math.abs(age)>7?' · STALE':''}</small><small>Epoch ${format(o.epoch)}</small></div><button data-remove="${id}" aria-label="Unpin ${escape(o.name)}">×</button></div>`;}).join('')||'<p class="hint">No satellite paths pinned.</p>';
 }
 function togglePin(id,enabled){
   if(enabled&&pins.size>=8&&!pins.has(id)){message('Up to eight detailed paths can be pinned at once.');renderResults();return;}
@@ -108,12 +114,85 @@ function updateUI(){
   if(document.activeElement!==$('epoch'))$('epoch').value=new Date(time).toISOString().slice(0,19);
   const valid=pair?objects.reduce((sum,o,i)=>sum+(groups.has(o.group)&&pair.a.valid[i]&&pair.b.valid[i]?1:0),0):0;
   $('count').textContent=valid.toLocaleString();
-  $('health').textContent=`${valid.toLocaleString()} visible · ${pair?.a.failures??0} propagation failures · ${pair?.a.stale??0} elements >7 days from epoch`;
+  $('health').textContent=`${valid.toLocaleString()} visible · ${pair?.a.failures??0} propagation failures · ${pair?.a.stale??0} elements >7 days from epoch${pair?.a.prelaunch?` · ${pair.a.prelaunch} not yet launched`:''}`;
   $('performance').textContent=pair?`${fps?Math.round(fps):'—'} fps · ${pair.ms.toFixed(0)} ms / catalog batch`:'';
   $('clock-status').textContent=!pair?'Preparing epoch…':!playing?'Paused':time>=pair.b.time-1&&!nextPair?'Waiting for propagation…':'Continuous playback · SGP4';
   for(const [id,mission] of missions){const p=mission.provider;$(id+'-status').textContent=`${mission.description} · ${time<p.start||time>p.end?'outside coverage':!coveredState(p,time)?'data gap':'covered'} · ${new Date(p.start).toISOString().slice(0,10)}–${new Date(p.end).toISOString().slice(0,10)}`;}
   if(customSeries)$('custom-status').textContent=`Test craft · ${time<customSeries.start?'before launch':time>customSeries.end?'outside computed coverage':'numerical propagation'} · through ${format(customSeries.end)}`;
-  renderPins();
+  renderPins();renderLaunches();
+}
+
+function launchObjects(launch){return launch?.designator?objectsByPrefix.get(launch.designator)??[]:[];}
+function selectLaunch(id,{jump=false}={}){
+  const launch=launches.find(l=>l.id===id)??null;
+  selectedLaunch=launch&&selectedLaunch?.id===launch.id&&!jump?null:launch;
+  scene.highlightLaunch(selectedLaunch?.designator&&launchIndex.has(selectedLaunch.designator)?launchIndex.get(selectedLaunch.designator):-1);
+  if(selectedLaunch&&jump){
+    const target=selectedLaunch.net-5*60000;
+    if(target>=moon.start&&target<moon.end){seek(target);scene.fit('earth');}
+    else message(`${selectedLaunch.name} is outside the cached ephemeris coverage; its objects are highlighted at the current time.`);
+  }
+  launchListKey='';renderLaunches();updatePads();
+}
+function launchDetail(launch){
+  const members=launchObjects(launch),now=time,types={};
+  for(const index of members){const type=launchData?.satcat?.[objects[index].record?.OBJECT_ID]?.type??(recordSource.get(objects[index].id)==='supplemental'?'PAY':'?');types[type]=(types[type]??0)+1;}
+  const supplemental=members.some(i=>recordSource.get(objects[i].id)==='supplemental');
+  const earliest=members.length?Math.min(...members.map(i=>objects[i].epoch)):null;
+  const typeText=Object.entries(types).map(([t,n])=>`${n} ${{PAY:'payload','R/B':'rocket body',DEB:'debris','?':'uncatalogued type'}[t]??t}${n>1&&t!=='DEB'&&t!=='?'?'s':''}`).join(', ');
+  const objectsText=members.length?`${members.length} tracked objects${typeText?` (${typeText})`:''}${supplemental?' · SpaceX-supplied elements, temporary IDs':''}`:
+    !launch.flown?'Not launched yet. Objects appear after a data refresh once elements are published.':
+    launch.status==='Failure'?'No objects reached orbit.':launch.designator?'No public elements in this snapshot (possibly classified, or not yet published).':'No international designator assigned yet.';
+  const inCoverage=launch.net-5*60000>=moon.start&&launch.net<moon.end;
+  return `<div class="launch-card s-${statusClass(launch.status)}"><div class="launch-head"><span class="status-dot"></span><strong>${escape(launch.name)}</strong><button data-launch-clear aria-label="Clear launch selection">×</button></div>
+    <small>${escape(launch.statusName)}${launch.failReason?` · ${escape(launch.failReason)}`:''}</small>
+    <dl><dt>NET</dt><dd>${shortDate(launch)}${preciseNet(launch)?` · <span class="tabular">${countdown(now-launch.net)}</span>`:launch.netPrecision?` · precision ${escape(launch.netPrecision.toLowerCase())}`:''}</dd>
+    <dt>Vehicle</dt><dd>${escape(launch.rocket??'—')}${launch.provider?` · ${escape(launch.provider)}`:''}</dd>
+    <dt>Pad</dt><dd>${escape(launch.pad.name??'—')}${launch.pad.location?` · ${escape(launch.pad.location)}`:''}</dd>
+    ${launch.mission?.orbit?`<dt>Target</dt><dd>${escape(launch.mission.orbit)}${launch.mission.type?` · ${escape(launch.mission.type)}`:''}</dd>`:''}
+    <dt>Objects</dt><dd>${launch.designator?`${launch.designator} · `:''}${objectsText}</dd></dl>
+    ${members.length&&earliest?`<p class="hint">Positions near liftoff extrapolate the earliest elements here (epoch ${format(earliest)}, ${((earliest-launch.net)/DAY).toFixed(1)} d after launch). They are not ascent or deployment tracking.</p>`:''}
+    <div class="launch-actions"><button data-launch-jump ${inCoverage?'':'disabled title="Outside cached coverage"'}>Go to T−5 min</button><button data-launch-pin ${members.length?'':'disabled'}>Pin payloads</button></div></div>`;
+}
+function renderLaunches(){
+  if(!launches.length){$('launch-section').hidden=true;return;}
+  const recent=launches.filter(l=>l.net<=time).reverse(),upcoming=launches.filter(l=>l.net>time);
+  $('launch-count').textContent=`${recent.length} past · ${upcoming.length} upcoming`;
+  if(selectedLaunch)$('launch-detail').innerHTML=launchDetail(selectedLaunch);else $('launch-detail').innerHTML='';
+  const key=`${launchListMode}|${recent.length}|${selectedLaunch?.id}|${launches.length}|${objects.length}`;
+  if(key===launchListKey)return;launchListKey=key;
+  const list=(launchListMode==='recent'?recent:upcoming).slice(0,15);
+  $('launch-list').innerHTML=list.map(l=>{const n=launchObjects(l).length;return `<button class="launch-item s-${statusClass(l.status)}${selectedLaunch?.id===l.id?' selected':''}" data-launch="${escape(l.id)}"><span class="status-dot" title="${escape(l.statusName)}"></span><span><strong>${escape(l.name)}</strong><small>${shortDate(l)} · ${escape(l.status)}${n?` · ${n} objects`:''}</small></span></button>`;}).join('')||'<p class="hint">None in the cached window.</p>';
+}
+function renderTimeline(){
+  const span=moon.end-moon.start;
+  $('timeline-ticks').innerHTML=launches.filter(l=>l.net>=moon.start&&l.net<=moon.end).map(l=>`<button class="tick s-${statusClass(l.status)}${preciseNet(l)?'':' imprecise'}${selectedLaunch?.id===l.id?' selected':''}" style="left:${(100*(l.net-moon.start)/span).toFixed(3)}%" data-launch="${escape(l.id)}" title="${escape(`${l.name}\n${shortDate(l)} · ${l.statusName}`)}" aria-label="${escape(l.name)}"></button>`).join('');
+}
+// Pads with a launch within three days of the clock, plus the selected launch.
+function updatePads(){
+  if(!scene)return;const near=new Map();
+  for(const l of launches){
+    const dt=time-l.net,selected=selectedLaunch?.id===l.id;
+    if(!selected&&Math.abs(dt)>3*DAY)continue;
+    const key=`${l.pad.lat.toFixed(4)},${l.pad.lon.toFixed(4)}`,best=near.get(key);
+    if(!best||selected||(!best.selected&&Math.abs(dt)<Math.abs(time-best.launch.net)))near.set(key,{launch:l,selected});
+  }
+  scene.setPads([...near].map(([key,{launch:l,selected}])=>({key,lat:l.pad.lat,lon:l.pad.lon,emphasis:selected,
+    pulse:preciseNet(l)&&Math.abs(time-l.net)<20*60000?1:0,
+    text:`${l.rocket??l.name}${preciseNet(l)?` · ${countdown(time-l.net)}`:` · ${shortDate(l)}`}`})));
+}
+async function pollSchedule(){
+  const url=`https://ll.thespacedevs.com/2.3.0/launches/upcoming/?${new URLSearchParams({format:'json',mode:'normal',limit:'50',ordering:'net',net__lte:new Date(moon.end).toISOString()})}`;
+  try{
+    const response=await fetch(url);
+    if(response.status===429){$('schedule-status').textContent='Launch Library rate limit reached; retrying at the next interval.';return;}
+    if(!response.ok)throw new Error(`HTTP ${response.status}`);
+    const {launches:updates}=parseLaunchList(await response.json()),before=new Map(launches.map(l=>[l.id,l.lastUpdated]));
+    const changed=updates.filter(l=>before.get(l.id)!==l.lastUpdated).length;
+    launches=mergeLaunches(launches,updates);if(selectedLaunch)selectedLaunch=launches.find(l=>l.id===selectedLaunch.id)??null;
+    launchListKey='';renderTimeline();renderLaunches();updatePads();
+    $('schedule-status').textContent=`Schedule checked ${format(Date.now())} · ${changed} new or changed. Satellite elements still require a data refresh.`;
+  }catch(error){$('schedule-status').textContent=`Schedule check failed: ${error.message}`;}
 }
 function tick(now){
   requestAnimationFrame(tick);const elapsed=Math.min(1,(now-previousFrame)/1000);previousFrame=now;
@@ -126,11 +205,17 @@ function tick(now){
   if(pair&&time>=pair.a.time+(pair.b.time-pair.a.time)*.35&&!batchPending&&!nextPair&&pair.b.time<moon.end)requestBatch(pair.b.time);
   if(!pathsPending&&Math.abs(time-lastPaths)>pathRefreshAfter)requestPaths();
   missionPath();scene.render(time,horizon,states());frameCount++;
-  if(now-lastUI>1000){fps=frameCount*1000/(now-lastUI);frameCount=0;lastUI=now;updateUI();}
+  $('timeline-cursor').style.left=`${100*(time-moon.start)/(moon.end-moon.start)}%`;
+  if(now-lastUI>1000){fps=frameCount*1000/(now-lastUI);frameCount=0;lastUI=now;updateUI();updatePads();}
 }
 async function init(){
   const fetchJSON=async url=>{const r=await fetch(url);if(!r.ok)throw new Error(`Cannot load ${url}: HTTP ${r.status}`);return r.json();};
-  [snapshot,ephemerides,missionData]=await Promise.all([fetchJSON('./data/catalog.json'),fetchJSON('./data/ephemerides.json'),fetchJSON('./data/missions.json')]);
+  [snapshot,ephemerides,missionData,launchData]=await Promise.all([fetchJSON('./data/catalog.json'),fetchJSON('./data/ephemerides.json'),fetchJSON('./data/missions.json'),fetchJSON('./data/launches.json').catch(()=>null)]);
+  launches=launchData?.launches??[];
+  // Fresher recent elements first; compileCatalog keeps the first record per NORAD ID.
+  allRecords=[...(launchData?.recentRecords??[]),...snapshot.records,...(launchData?.supplementalRecords??[])];
+  const raw=new Map();for(const r of allRecords){const id=String(r.NORAD_CAT_ID);if(!raw.has(id))raw.set(id,r);}
+  for(const [records,source] of [[snapshot.records,'active'],[launchData?.recentRecords??[],'recent'],[launchData?.supplementalRecords??[],'supplemental']])for(const r of records)recordSource.set(String(r.NORAD_CAT_ID),source);
   moon=ephemeris(ephemerides.bodies.moon);sun=ephemeris(ephemerides.bodies.sun);lro=ephemeris(ephemerides.bodies.lro);
   const currentUTC=Date.now(),snapshotUTC=Date.parse(snapshot.fetchedAt);
   time=currentUTC>=moon.start&&currentUTC<moon.end?currentUTC:Math.max(moon.start,Math.min(moon.end-1000,snapshotUTC));
@@ -144,14 +229,19 @@ async function init(){
   $('missions').onchange=event=>{setMissionEnabled(event.target.id,event.target.checked);missionPath();};
   $('interesting').innerHTML=INTERESTING_ORBITS.map(p=>`<button class="orbit-preset" data-preset="${p.id}" disabled><span><strong>${p.name}</strong><small>${p.description}</small></span><span aria-hidden="true">↗</span></button>`).join('');
   $('interesting').onclick=event=>{const button=event.target.closest('[data-preset]');if(button)showPreset(button.dataset.preset);};
-  $('source-date').textContent=`CelesTrak active catalog · fetched ${format(Date.parse(snapshot.fetchedAt))}`;
+  $('source-date').textContent=`CelesTrak active catalog · fetched ${format(Date.parse(snapshot.fetchedAt))}${launchData?` · launches ${format(Date.parse(launchData.fetchedAt))}`:''}`;
+  if(launchData){const s=launchData.sources;$('launch-provenance').textContent=`Launch data refreshed ${format(Date.parse(launchData.fetchedAt))}: ${launches.length} launches, ${launchData.recentRecords.length} recent GP records (${format(Date.parse(s.recentGP.fetchedAt))}), ${launchData.supplementalRecords.length} SpaceX SupGP records (${format(Date.parse(s.supplemental.fetchedAt))}).`;}
   $('coverage').textContent=`Cached Horizons coverage: ${format(moon.start)} to ${format(moon.end)}. No extrapolation beyond this interval.`;
   $('epoch').min=new Date(moon.start).toISOString().slice(0,19);$('epoch').max=new Date(moon.end-1000).toISOString().slice(0,19);
   worker=new Worker(new URL('./worker.js',import.meta.url),{type:'module'});
   worker.onerror=event=>{setPlaying(false);message(`Propagation worker failed: ${event.message}`);};
   worker.onmessage=({data})=>{
     if(data.type==='ready'){
-      objects=data.objects;indexById=new Map(objects.map((o,i)=>[o.id,i]));scene.catalog(objects);scene.filter(groups);ready=true;lastUI=previousFrame=performance.now();
+      objects=data.objects;indexById=new Map(objects.map((o,i)=>[o.id,i]));
+      for(const [i,o] of objects.entries()){o.record=raw.get(o.id);if(o.designator){if(!objectsByPrefix.has(o.designator))objectsByPrefix.set(o.designator,[]);objectsByPrefix.get(o.designator).push(i);}}
+      for(const l of launches)if(l.designator&&objectsByPrefix.has(l.designator)&&!launchIndex.has(l.designator))launchIndex.set(l.designator,launchIndex.size);
+      scene.catalog(objects,Float32Array.from(objects,o=>launchIndex.get(o.designator)??-1));scene.filter(groups);ready=true;lastUI=previousFrame=performance.now();
+      renderTimeline();renderLaunches();updatePads();
       const initial=[objects.find(o=>o.id==='25544'),objects.find(o=>o.group==='MEO'&&/GPS|NAVSTAR/.test(o.name)),objects.find(o=>o.group==='GEO')].filter(Boolean);
       initial.forEach(o=>pins.add(o.id));renderGroups();renderPins();renderResults();requestBatch(time);requestPaths();$('loading').hidden=true;$('play').disabled=false;document.querySelectorAll('[data-preset]').forEach(b=>b.disabled=false);
       if(data.rejected.length)message(`${data.rejected.length} invalid catalog entries omitted.`);
@@ -173,7 +263,28 @@ async function init(){
       message(`${data.operation}: ${data.message}`);
     }
   };
-  worker.postMessage({type:'init',records:snapshot.records,ephemerides});
+  worker.postMessage({type:'init',records:[...raw.values()],ephemerides,launchTimes:[...launchTimes(launches)]});
+  $('launch-list').onclick=event=>{const id=event.target.closest('[data-launch]')?.dataset.launch;if(id){selectLaunch(id);renderTimeline();}};
+  $('launch-detail').onclick=event=>{
+    if(event.target.closest('[data-launch-clear]')){selectLaunch(selectedLaunch.id);renderTimeline();}
+    else if(event.target.closest('[data-launch-jump]'))selectLaunch(selectedLaunch.id,{jump:true});
+    else if(event.target.closest('[data-launch-pin]')){
+      const payloads=launchObjects(selectedLaunch).filter(i=>(launchData?.satcat?.[objects[i].record?.OBJECT_ID]?.type??'PAY')==='PAY').map(i=>objects[i].id);
+      for(const pin of pins)scene.removeTrack(pin);pins.clear();payloads.slice(0,8).forEach(id=>pins.add(id));
+      renderPins();renderResults();invalidatePaths();message(payloads.length>8?`Pinned 8 of ${payloads.length} payloads.`:'');
+    }
+  };
+  document.querySelector('.launch-tabs').onclick=event=>{const mode=event.target.closest('[data-launch-list]')?.dataset.launchList;if(!mode)return;launchListMode=mode;document.querySelectorAll('[data-launch-list]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.launchList===mode)));launchListKey='';renderLaunches();};
+  // Ticks can overlap (launches hours apart on a month-long axis): pick the launch
+  // nearest the pointer within 6 px, otherwise seek to the clicked time.
+  $('timeline').onclick=event=>{
+    const rect=$('timeline').getBoundingClientRect(),span=moon.end-moon.start,x=event.clientX-rect.left;
+    let best=null,distance=6;
+    for(const l of launches){if(l.net<moon.start||l.net>moon.end)continue;const d=Math.abs((l.net-moon.start)/span*rect.width-x);if(d<=distance){distance=d;best=l;}}
+    if(best){selectLaunch(best.id,{jump:true});renderTimeline();}
+    else seek(moon.start+span*Math.max(0,Math.min(.9999,x/rect.width)));
+  };
+  $('live-schedule').onchange=()=>{clearInterval(scheduleTimer);scheduleTimer=null;if($('live-schedule').checked){pollSchedule();scheduleTimer=setInterval(pollSchedule,15*60000);}else $('schedule-status').textContent='';};
   $('play').onclick=()=>setPlaying(!playing);
   $('rate').onchange=()=>{speed=Number($('rate').value);};
   $('horizon').onchange=()=>{horizon=Number($('horizon').value)*1000;invalidatePaths();invalidateMissionPaths();};
@@ -202,10 +313,9 @@ async function init(){
   };
   $('remove-custom').onclick=()=>{custom=customSeries=null;scene.removeTrack('custom');$('remove-custom').hidden=true;$('custom-status').textContent='';};
   $('export').onclick=()=>{
-    const raw=new Map(snapshot.records.map(r=>[String(r.NORAD_CAT_ID),r]));
-    const payload={schemaVersion:1,epochUTC:new Date(time).toISOString(),stateFrame:'Earth-centered J2000-like (approximate ICRF alignment)',displayFrame:scene.frame,units:'km, km/s',catalog:{source:snapshot.source,fetchedAt:snapshot.fetchedAt,sha256:snapshot.sha256},
+    const payload={schemaVersion:1,launch:selectedLaunch,launchSources:launchData?.sources??null,epochUTC:new Date(time).toISOString(),stateFrame:'Earth-centered J2000-like (approximate ICRF alignment)',displayFrame:scene.frame,units:'km, km/s',catalog:{source:snapshot.source,fetchedAt:snapshot.fetchedAt,sha256:snapshot.sha256},
       ephemerides:Object.fromEntries(Object.entries(ephemerides.bodies).map(([key,{samples,...source}])=>[key,{...source,start:samples[0][0],end:samples.at(-1)[0]}])),
-      satellites:[...pins].map(id=>({id,omm:raw.get(id),state:scene.state(indexById.get(id))?Array.from(scene.state(indexById.get(id))):null})),
+      satellites:[...pins].map(id=>({id,source:recordSource.get(id),omm:objects[indexById.get(id)].record,state:scene.state(indexById.get(id))?Array.from(scene.state(indexById.get(id))):null})),
       missions:Object.fromEntries([...missions].filter(([,m])=>m.enabled).map(([id,m])=>{const {samples,...source}=m.provider.source;const state=coveredState(m.provider,time);return[id,{source,state:state?Array.from(state):null,velocityType:samples[0].length===4?'estimated derivative of interpolated positions':'source velocity',start:m.provider.start,end:m.provider.end}];})),
       lro:$('lro').checked?Array.from(lro.stateAt(time)):null,custom:custom?{...custom,state:states().get('custom')?Array.from(states().get('custom')):null}:null};
     const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='cislunar-catalog-states.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -214,7 +324,7 @@ async function init(){
   window.catalogCameraDiagnostics=()=>({position:scene.camera.position.toArray(),quaternion:scene.camera.quaternion.toArray(),
     rotationPivot:scene.controls.rotationPivot?.toArray(),focus:scene.focus.toArray(),fov:scene.camera.fov,aspect:scene.camera.aspect,near:scene.camera.near,far:scene.camera.far,
     moon:Array.from(scene.displayPosition(scene.moonState).slice(0,3),x=>x/384400)});
-  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
+  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
   requestAnimationFrame(tick);
 }
 init().catch(error=>{$('loading').textContent=`Unable to start: ${error.message}`;message(error.message);});

@@ -1,0 +1,65 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+const data = JSON.parse(readFileSync(new URL('../../public/data/launches.json', import.meta.url)));
+async function start(page) {
+  const errors = [], external = [];
+  page.on('pageerror', error => errors.push(error.message)); page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+  page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1')) external.push(request.url()); });
+  await page.goto('/'); await page.waitForFunction(() => window.catalogDiagnostics?.().batchMs > 0);
+  await page.locator('#play').click();
+  return { errors, external };
+}
+// A flown launch with tracked objects inside ephemeris coverage, preferring SupGP-only groups.
+const eph = JSON.parse(readFileSync(new URL('../../public/data/ephemerides.json', import.meta.url)));
+// Viewer coverage is the Moon sample range, which matches the ephemeris start/stop dates.
+const start0 = eph.bodies.moon.samples[0][0], stop0 = eph.bodies.moon.samples.at(-1)[0];
+const grouped = new Set([...data.recentRecords, ...data.supplementalRecords].map(r => r.OBJECT_ID.slice(0, 8)));
+const supOnly = new Set(data.supplementalRecords.map(r => r.OBJECT_ID.slice(0, 8)));
+const candidates = data.launches.filter(l => l.flown && l.designator && grouped.has(l.designator) && l.net - 600000 > start0 && l.net < stop0);
+const target = candidates.find(l => supOnly.has(l.designator)) ?? candidates[0];
+
+test('launch selection jumps to T−5 min, hides objects before liftoff and highlights the group after', async ({ page }) => {
+  test.skip(!target, 'No flown launch with tracked objects inside cached coverage');
+  const { errors, external } = await start(page);
+  await expect(page.locator('#timeline-ticks .tick')).not.toHaveCount(0);
+  // Click the timeline at the target's x position; overlapping ticks resolve to the nearest launch.
+  const box = await page.locator('#timeline').boundingBox();
+  await page.mouse.click(box.x + box.width * (target.net - start0) / (stop0 - start0), box.y + box.height / 2);
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().time)).toBe(target.net - 300000);
+  await page.waitForFunction(() => catalogDiagnostics().batchMs > 0);
+  const before = await page.evaluate(() => catalogDiagnostics());
+  expect(before.launch).toBe(target.id); expect(before.highlighted).toBeGreaterThanOrEqual(0); expect(before.launchMembers).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(0);
+  await expect(page.locator('#health')).toContainText('not yet launched');
+  expect(before.pads.some(label => label.includes('T−00:0'))).toBe(true);
+  await expect(page.locator('#launch-detail')).toContainText(target.designator);
+  await page.screenshot({ path: 'test-results/launch-prelaunch.png' });
+  await page.locator('#epoch').fill(new Date(target.net + 3600000).toISOString().slice(0, 19)); await page.locator('#jump').click();
+  await expect.poll(() => page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(before.launchMembers);
+  await page.locator('[data-launch-pin]').click(); await expect(page.locator('#pinned .pin')).not.toHaveCount(0);
+  await page.screenshot({ path: 'test-results/launch-group.png' });
+  await page.locator('#search').fill(target.designator); await expect(page.locator('#results .result')).not.toHaveCount(0);
+  await page.locator('[data-launch-clear]').click(); expect(await page.evaluate(() => catalogDiagnostics().highlighted)).toBe(-1);
+  expect(external).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('live schedule polling is opt-in and merges Launch Library updates', async ({ page }) => {
+  const upcoming = data.launches.find(l => !l.flown);
+  test.skip(!upcoming, 'No upcoming launch cached');
+  let calls = 0;
+  await page.route('https://ll.thespacedevs.com/**', route => {
+    calls++;
+    const raw = { id: upcoming.id, name: `${upcoming.name} (moved)`, net: new Date(upcoming.net + 86400000).toISOString(), net_precision: { name: 'Minute' },
+      status: { abbrev: 'Hold', name: 'On Hold' }, launch_designator: null, last_updated: new Date().toISOString(),
+      rocket: { configuration: { full_name: upcoming.rocket } }, pad: { latitude: upcoming.pad.lat, longitude: upcoming.pad.lon, name: upcoming.pad.name, location: { name: upcoming.pad.location } } };
+    route.fulfill({ json: { count: 1, next: null, results: [raw] }, headers: { 'access-control-allow-origin': '*' } });
+  });
+  const { errors } = await start(page);
+  await page.waitForTimeout(500); expect(calls).toBe(0);
+  await page.locator('#live-schedule').check();
+  await expect(page.locator('#schedule-status')).toContainText('1 new or changed');
+  await page.locator('[data-launch-list=upcoming]').click();
+  await expect(page.locator('#launch-list')).toContainText('(moved)');
+  expect(calls).toBe(1); expect(errors).toEqual([]);
+});

@@ -5,10 +5,10 @@ self.onmessage = async ({ data }) => {
   const started = performance.now();
   try {
     if (data.type === 'init') {
-      const compiled = compileCatalog(data.records); objects = compiled.objects;
+      const compiled = compileCatalog(data.records, { launchTimes: new Map(data.launchTimes ?? []) }); objects = compiled.objects;
       byId = new Map(objects.map(o => [o.id, o]));
       moon = ephemeris(data.ephemerides.bodies.moon); sun = ephemeris(data.ephemerides.bodies.sun);
-      self.postMessage({ type: 'ready', rejected: compiled.rejected, objects: objects.map(({ id, name, group, epoch, period }) => ({ id, name, group, epoch, period })) });
+      self.postMessage({ type: 'ready', rejected: compiled.rejected, objects: objects.map(({ id, name, group, epoch, period, designator, launch }) => ({ id, name, group, epoch, period, designator, launch })) });
     } else if (data.type === 'batch') {
       const a = catalogFrame(objects, data.time), b = catalogFrame(objects, data.time + data.span);
       self.postMessage({ type: 'batch', request: data.request, a, b, ms: performance.now() - started }, [a.states.buffer, a.valid.buffer, b.states.buffer, b.valid.buffer]);

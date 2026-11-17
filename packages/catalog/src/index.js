@@ -2,6 +2,8 @@ import { json2satrec, sgp4 } from 'satellite.js';
 import { MakeTime, e_tilt, Rotation_EQD_EQJ } from 'astronomy-engine';
 import { createPointMassModel, GM, propagate } from '@cislunar/dynamics';
 export { unwrapSSC, parseSSCLocations, positionEphemeris, coveredState, pathWindow } from './missions.js';
+export { designatorPrefix, normalizeLaunch, parseLaunchList, mergeLaunches, launchTimes, supplementalForLaunches, padPosition } from './launches.js';
+import { designatorPrefix } from './launches.js';
 
 export const DAY = 86_400_000;
 export const EARTH_RADIUS = 6378.1363;
@@ -24,7 +26,9 @@ export function classify(record) {
   if (a * (1 - e) - EARTH_RADIUS >= 2000 && a * (1 + e) < 42164) return 'MEO';
   return 'HEO';
 }
-export function compileCatalog(records) {
+// launchTimes: optional Map of designator prefix -> UTC ms. Objects from those
+// launches return no state before liftoff instead of back-propagated elements.
+export function compileCatalog(records, { launchTimes = new Map() } = {}) {
   const objects = [], rejected = [], seen = new Set();
   for (const record of records) {
     try {
@@ -39,7 +43,8 @@ export function compileCatalog(records) {
       }
       const epoch = epochMs(record.EPOCH), satrec = json2satrec(record);
       if (satrec.error) throw new Error(`SGP4 initialization error ${satrec.error}`);
-      objects.push({ id, name: record.OBJECT_NAME || id, group: classify(record), epoch, period: DAY / Number(record.MEAN_MOTION), satrec, record });
+      const designator = designatorPrefix(record.OBJECT_ID), launch = launchTimes.get(designator) ?? null;
+      objects.push({ id, name: record.OBJECT_NAME || id, group: classify(record), epoch, period: DAY / Number(record.MEAN_MOTION), designator, launch, satrec, record });
       seen.add(id);
     } catch (error) { rejected.push({ id: record?.NORAD_CAT_ID, reason: error.message }); }
   }
@@ -64,6 +69,7 @@ export function frameAt(time) {
   return { matrix, rate: matrix.map((_, i) => (after[i] - before[i]) / 2) };
 }
 export function satelliteState(object, time, frame = frameAt(time)) {
+  if (object.launch !== null && object.launch !== undefined && time < object.launch) return null;
   const result = sgp4(object.satrec, (time - object.epoch) / 60000);
   if (!result?.position || !result?.velocity || object.satrec.error) return null;
   const p = [result.position.x, result.position.y, result.position.z];
@@ -74,13 +80,14 @@ export function satelliteState(object, time, frame = frameAt(time)) {
 }
 export function catalogFrame(objects, time) {
   const states = new Float64Array(objects.length * 6), valid = new Uint8Array(objects.length), frame = frameAt(time);
-  let failures = 0, stale = 0;
+  let failures = 0, stale = 0, prelaunch = 0;
   for (let i = 0; i < objects.length; i++) {
+    if (objects[i].launch !== null && objects[i].launch !== undefined && time < objects[i].launch) { prelaunch++; continue; }
     const state = satelliteState(objects[i], time, frame);
     if (state) { states.set(state, i * 6); valid[i] = 1; } else failures++;
     if (Math.abs(time - objects[i].epoch) > 7 * DAY) stale++;
   }
-  return { time, states, valid, failures, stale };
+  return { time, states, valid, failures, stale, prelaunch };
 }
 
 // Cubic Hermite, positions in km, velocities in km/s, elapsed/duration in seconds.

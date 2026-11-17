@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { PivotControls } from '@cislunar/view-controls';
-import { DISPLAY_SCALE as SCALE, moonBasis, multiply, hermite } from '@cislunar/catalog';
+import { DISPLAY_SCALE as SCALE, moonBasis, multiply, hermite, padPosition } from '@cislunar/catalog';
 import { lagrangePoints, EARTH_MOON } from '@cislunar/dynamics';
 
 export const COLORS = { LEO: '#57dcb7', MEO: '#e9bd69', GEO: '#88adff', HEO: '#ca91eb' };
+export const LAUNCH_COLOR = '#ff9f5a';
 const IDENTITY = [1,0,0,0,1,0,0,0,1];
 export class CatalogScene {
   constructor(host, moon, sun) {
-    this.host = host; this.moonEphemeris = moon; this.sunEphemeris = sun; this.frame = 'inertial'; this.tracks = new Map(); this.labels = [];
+    this.host = host; this.moonEphemeris = moon; this.sunEphemeris = sun; this.frame = 'inertial'; this.tracks = new Map(); this.labels = []; this.pads = new Map();
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#080f17');
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.camera = new THREE.PerspectiveCamera(43, 1, .000001, 1000);
@@ -61,21 +62,29 @@ export class CatalogScene {
     const el=document.createElement('span'); el.className=`scene-label ${cls}`; el.textContent=text; this.host.append(el);
     const entry={el,object}; this.labels.push(entry); return entry;
   }
-  catalog(objects) {
-    this.objects = objects;
+  // launchIds: one float per object, the index of its launch group or -1.
+  catalog(objects, launchIds = new Float32Array(objects.length).fill(-1)) {
+    this.objects = objects; this.launchIds = launchIds; this.highlighted = -1;
     const count=objects.length, geometry=new THREE.BufferGeometry(), colors=new Float32Array(count*3), groups=new Float32Array(count);
     objects.forEach((o,i)=>{ new THREE.Color(COLORS[o.group]).toArray(colors,i*3); groups[i]=['LEO','MEO','GEO','HEO'].indexOf(o.group); });
+    geometry.setAttribute('launch',new THREE.BufferAttribute(launchIds,1));
     for(const key of ['position','velocity','nextPosition','nextVelocity']) geometry.setAttribute(key,new THREE.BufferAttribute(new Float32Array(count*3),3));
     geometry.setAttribute('color',new THREE.BufferAttribute(colors,3)); geometry.setAttribute('group',new THREE.BufferAttribute(groups,1)); geometry.setAttribute('valid',new THREE.BufferAttribute(new Float32Array(count),1));
     this.material = new THREE.ShaderMaterial({transparent:true,depthWrite:false,vertexColors:true,
-      uniforms:{fraction:{value:0},duration:{value:1},groups:{value:new THREE.Vector4(1,1,1,1)},size:{value:2.8*this.renderer.getPixelRatio()}},
-      vertexShader:`attribute vec3 velocity; attribute vec3 nextPosition; attribute vec3 nextVelocity; attribute float group; attribute float valid;
-        uniform float fraction; uniform float duration; uniform vec4 groups; uniform float size; varying vec3 tint; varying float show;
+      uniforms:{fraction:{value:0},duration:{value:1},groups:{value:new THREE.Vector4(1,1,1,1)},size:{value:2.8*this.renderer.getPixelRatio()},selected:{value:-1},accent:{value:new THREE.Color(LAUNCH_COLOR)}},
+      vertexShader:`attribute vec3 velocity; attribute vec3 nextPosition; attribute vec3 nextVelocity; attribute float group; attribute float valid; attribute float launch;
+        uniform float fraction; uniform float duration; uniform vec4 groups; uniform float size; uniform float selected; uniform vec3 accent;
+        varying vec3 tint; varying float show; varying float alpha;
         void main(){float u=fraction;float u2=u*u;float u3=u2*u;
           vec3 p=(2.*u3-3.*u2+1.)*position+(u3-2.*u2+u)*duration*velocity+(-2.*u3+3.*u2)*nextPosition+(u3-u2)*duration*nextVelocity;
-          show=valid*(group<.5?groups.x:group<1.5?groups.y:group<2.5?groups.z:groups.w);tint=color;
-          gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);gl_PointSize=size;}`,
-      fragmentShader:`varying vec3 tint;varying float show;void main(){float r=length(gl_PointCoord-vec2(.5));if(show<.5||r>.5)discard;gl_FragColor=vec4(tint,.86*smoothstep(.5,.25,r));}`});
+          bool hit=selected>-.5&&abs(launch-selected)<.5;
+          show=valid*(hit?1.:(group<.5?groups.x:group<1.5?groups.y:group<2.5?groups.z:groups.w));
+          tint=hit?accent:color;alpha=hit?1.:selected>-.5?.3:.86;
+          vec4 clip=projectionMatrix*modelViewMatrix*vec4(p,1.);
+          // Draw the selected launch group in front of the rest of the population.
+          if(hit)clip.z-=1e-4*clip.w;
+          gl_Position=clip;gl_PointSize=hit?size*1.9:size;}`,
+      fragmentShader:`varying vec3 tint;varying float show;varying float alpha;void main(){float r=length(gl_PointCoord-vec2(.5));if(show<.5||r>.5)discard;gl_FragColor=vec4(tint,alpha*smoothstep(.5,.25,r));}`});
     this.cloud=new THREE.Points(geometry,this.material); this.cloud.frustumCulled=false; this.root.add(this.cloud);
   }
   batch(pair) {
@@ -91,6 +100,17 @@ export class CatalogScene {
     }
     for(const attribute of Object.values(geometry.attributes)) attribute.needsUpdate=true;
     this.material.uniforms.duration.value=(pair.b.time-pair.a.time)/1000;
+  }
+  highlightLaunch(index) { this.highlighted=index; if(this.material)this.material.uniforms.selected.value=index; }
+  // pads: [{key,lat,lon,text,emphasis,pulse}] — markers sit on the rotating Earth.
+  setPads(pads) {
+    const keep=new Set(pads.map(p=>p.key));
+    for(const [key,pad] of this.pads)if(!keep.has(key)){this.root.remove(pad.marker);pad.marker.geometry.dispose();pad.marker.material.dispose();pad.label.el.remove();this.labels=this.labels.filter(l=>l!==pad.label);this.pads.delete(key);}
+    for(const pad of pads){
+      let entry=this.pads.get(pad.key);
+      if(!entry){const marker=this.marker(LAUNCH_COLOR,6);this.root.add(marker);entry={marker,label:this.addLabel('',marker,'pad-label')};this.pads.set(pad.key,entry);}
+      Object.assign(entry,pad);entry.label.el.textContent=pad.text;entry.label.el.classList.toggle('emphasis',!!pad.emphasis);
+    }
   }
   filter(groups) { this.visibleGroups=groups; this.material?.uniforms.groups.value.set(...['LEO','MEO','GEO','HEO'].map(g=>groups.has(g)?1:0)); }
   setTrack(id, name, samples, color='#83ffd0') {
@@ -161,7 +181,7 @@ export class CatalogScene {
   pick(clientX,clientY) {
     const rect=this.renderer.domElement.getBoundingClientRect();let best=9,index=-1;
     this.objects?.forEach((object,i)=>{
-      if(!this.visibleGroups.has(object.group))return;const state=this.state(i);if(!state)return;
+      if(!this.visibleGroups.has(object.group)&&!(this.highlighted>-1&&this.launchIds[i]===this.highlighted))return;const state=this.state(i);if(!state)return;
       const world=new THREE.Vector3().fromArray(this.displayPosition(state)).multiplyScalar(1/SCALE),p=world.clone().project(this.camera);
       if(p.z< -1||p.z>1)return;
       const distance=Math.hypot((p.x+1)*rect.width/2+rect.left-clientX,(1-p.y)*rect.height/2+rect.top-clientY);
@@ -182,6 +202,13 @@ export class CatalogScene {
     const distance=Math.hypot(...this.moonState.slice(0,3));
     const inverse=[this.basis[0],this.basis[3],this.basis[6],this.basis[1],this.basis[4],this.basis[7],this.basis[2],this.basis[5],this.basis[8]];
     for(const {state,marker} of this.lagrange)marker.position.fromArray(multiply(inverse,[state[0]+EARTH_MOON.mu,state[1],state[2]])).multiplyScalar(distance/SCALE);
+    for(const pad of this.pads.values()){
+      // The display Earth is a sphere of equatorial radius; lift WGS-84 pads 15 km
+      // above it so high-latitude sites are not hidden inside the mesh.
+      const p=padPosition(pad.lat,pad.lon,time),r=Math.hypot(...p),k=(6378.1363+15)/r/SCALE;
+      pad.marker.position.set(p[0]*k,p[1]*k,p[2]*k);
+      pad.marker.material.size=(pad.emphasis?8:5)+(pad.pulse??0)*(6+4*Math.sin(performance.now()/180));
+    }
     if(this.pair)this.material.uniforms.fraction.value=Math.max(0,Math.min(1,(time-this.pair.a.time)/(this.pair.b.time-this.pair.a.time)));
     for(const [id,track] of this.tracks) {
       const state=states.get(id);track.marker.visible=!!state;track.line.visible=true;

@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4175 --strictPort",
     "test:browser": "playwright test",
-    "data:refresh": "node scripts/refresh-data.js"
+    "data:refresh": "node scripts/refresh-data.js",
+    "data:refresh:launches": "node scripts/refresh-launches.js"
   },
   "dependencies": {
     "@cislunar/catalog": "0.1.0",

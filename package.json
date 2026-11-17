@@ -22,6 +22,7 @@
     "preview:catalog": "npm run preview --workspace @cislunar/catalog-viz",
     "test:browser:catalog": "npm run test:browser --workspace @cislunar/catalog-viz",
     "data:refresh:catalog": "npm run data:refresh --workspace @cislunar/catalog-viz",
+    "data:refresh:launches": "npm run data:refresh:launches --workspace @cislunar/catalog-viz",
     "export:website": "node scripts/export-website.mjs"
   },
   "engines": {
