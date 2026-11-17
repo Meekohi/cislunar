@@ -15,3 +15,4 @@
 @media(max-width:800px){.path-group .camera-buttons{flex-wrap:wrap}}@media(max-width:560px){.path-group{padding-left:0;margin-left:0;border-left:0;padding-top:6px;border-top:1px solid #1d2f3b;width:100%}}@media(max-width:480px){.path-group .camera-buttons button{padding:6px 8px}}
 .scene-label.behind{opacity:.42}.scene-label.behind::after{content:' · behind';font-size:.85em}
 .scene-label.two-line{white-space:pre;line-height:1.35}
+.legend i.launch-mode{width:7px;height:7px;background:#c59bff}

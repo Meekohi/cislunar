@@ -7,6 +7,8 @@ export const COLORS = { LEO: '#57dcb7', MEO: '#e9bd69', GEO: '#88adff', HEO: '#c
 export const LAUNCH_COLOR = '#ff9f5a';
 // Rockets (modeled vehicle, rocket bodies): larger yellow markers drawn beneath satellite markers.
 export const ROCKET_COLOR = '#ffd84a', ROCKET_SIZE = 13;
+// Satellites whose displayed position still comes from the launch model (not yet in sync with their tracked orbit).
+export const LAUNCH_MODE_COLOR = '#c59bff';
 const IDENTITY = [1,0,0,0,1,0,0,0,1];
 export class CatalogScene {
   constructor(host, moon, sun) {
@@ -146,7 +148,7 @@ export class CatalogScene {
         if(d>0.)gl_FragColor=vec4(.7,.75,.8,.55*pow(max(0.,1.-d/horizon),1.5));
         else gl_FragColor=vec4(mix(vec3(.09,.38,.27),vec3(.37,1.,.70),exp(d/horizon)),.85);}`});
     const line=new THREE.LineSegments(new THREE.BufferGeometry(),material); line.frustumCulled=false; this.scene.add(line);
-    const track={id,name,altitude,samples,marker,label,line,material,origin:samples[0]?.[0]??0}; this.tracks.set(id,track); this.writeTrack(track);
+    const track={id,name,altitude,samples,marker,label,line,material,color:rocket?ROCKET_COLOR:color,baseColor:rocket?ROCKET_COLOR:color,origin:samples[0]?.[0]??0}; this.tracks.set(id,track); this.writeTrack(track);
   }
   writeTrack(track) {
     const positions=[],epochs=[];
@@ -161,6 +163,11 @@ export class CatalogScene {
     }
     track.line.geometry.dispose(); track.line.geometry=new THREE.BufferGeometry();
     track.line.geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3)); track.line.geometry.setAttribute('epoch',new THREE.Float32BufferAttribute(epochs,1));
+  }
+  // Recolour a track's marker and label (e.g. launch mode -> normal), only when it changes.
+  setTrackColor(id, color) {
+    const t=this.tracks.get(id); if(!t||t.color===color)return;
+    t.color=color; t.marker.material.color.set(color); t.label.el.style.color=color;
   }
   removeTrack(id) {
     const t=this.tracks.get(id); if(!t)return;

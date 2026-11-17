@@ -1,6 +1,6 @@
 import { mountAppNavigation } from '@cislunar/app-shell';
 import { DAY, ephemeris, positionEphemeris, coveredState, launchTimes, parseLaunchList, mergeLaunches, ASCENT, launchEvents } from '@cislunar/catalog';
-import { CatalogScene, COLORS } from './scene.js';
+import { CatalogScene, COLORS, LAUNCH_MODE_COLOR } from './scene.js';
 import { statusClass, countdown, shortDate, preciseNet } from './launch-format.js';
 import './style.css';
 import { INTERESTING_ORBITS, MISSION_CONFIG } from './presets.js';
@@ -18,7 +18,7 @@ document.querySelector('#app').innerHTML=`
       <div class="launch-tabs" role="group" aria-label="Launch list"><button data-launch-list="recent" aria-pressed="true">Recent</button><button data-launch-list="upcoming" aria-pressed="false">Upcoming</button></div><div id="launch-list" class="launch-list"></div>
       <label class="check"><input id="live-schedule" type="checkbox">Live schedule updates<span class="badge">LL2 · every 15 min</span></label><p id="schedule-status" class="hint"></p></section>
     <section><div class="section-title"><h2>Pinned paths</h2><span id="pin-count">0 / 8</span></div><p class="hint">Pin a satellite to show its path. Click a dot or search below.</p><div id="pinned"></div>
-      <p id="path-note" class="hint"></p><div class="legend"><span><i class="past"></i>Earlier prediction</span><span><i class="future"></i>Forecast</span></div></section>
+      <p id="path-note" class="hint"></p><div class="legend"><span><i class="past"></i>Earlier prediction</span><span><i class="future"></i>Forecast</span><span><i class="launch-mode"></i>Launch mode</span></div></section>
     <section><label class="search-label" for="search">Find a satellite</label><input id="search" type="search" placeholder="Name or NORAD ID…" autocomplete="off"><p id="search-count" class="hint"></p><div id="results" class="results"></div></section>
     <section><h2>Mission trajectories & references</h2><div id="missions"></div><label class="check"><input id="lagrange" type="checkbox" checked>L1–L5 <span class="badge">approximate</span></label><label class="check"><input id="moon-orbit" type="checkbox" checked>Moon orbit reference</label></section>
     <details><summary>Add a test spacecraft</summary><p class="hint">Circular Earth seed in J2000 axes. Numerically propagated with Earth, Moon and Sun point masses; no drag or J2.</p><form id="custom-form"><div class="fields"><label class="field">Altitude · km<input id="altitude" type="number" min="150" max="100000" value="400" required></label><label class="field">Inclination · °<input id="inclination" type="number" min="0" max="180" step="0.1" value="51.6" required></label></div><button id="add-custom" type="submit">Propagate 24 hours</button><button id="remove-custom" type="button" hidden>Remove</button><p id="custom-status" class="hint"></p></form></details>
@@ -185,12 +185,20 @@ function ascentNote(launch,members,earliest){
   const when=real?'real SECO time from Launch Library':a.insertionAtPerigee?'estimated from the rocket body\'s perigee, '+km(a.assumptions.downrangeKm)+' km downrange, at the telemetry downrange rate':'median of 27 Falcon ascents; no timeline for this launch';
   const raised=members.filter(i=>launchData?.satcat?.[objects[i].record?.OBJECT_ID]?.type==='PAY'&&objects[i].group!=='LEO').length&&a.eccentricity>.05;
   return `<p class="hint"><b>Modeled vehicle path</b> (yellow): ${orbit} ${source}. Insertion at ${clock(insertion)} (${when}); climb shape calibrated to Falcon webcast telemetry. No public ascent trajectory exists.
+    Pinned satellites are <b style="color:${LAUNCH_MODE_COLOR}">violet</b> while their position comes from this launch model and turn green once back in sync with their tracked orbit.
     Satellites deploy ${plan.events.deployStart!==null?`at the real deployment time, ${clock(plan.deployStart)}`:'where the vehicle reaches their orbit'} and start at the vehicle. Their elements are from ${((earliest-launch.net)/DAY).toFixed(1)} d after launch (epoch ${format(earliest)}), so only their position along the orbit is shifted to meet the vehicle, and that shift shrinks to zero at their element epoch. They drift from the vehicle to their tracked positions.${raisedNote()}</p>`;
 }
 function raisedNote(){
   const d=Object.values(deployments).find(x=>x.mode==='raised');if(!d)return '';
   const day=t=>new Date(t).toISOString().slice(0,16).replace('T',' ');
   return ` <b>The payload later raised its own orbit.</b> It separates from the stage, coasts to its first apogee (${day(d.raiseStart)} UTC), and is then <b>modeled</b> climbing smoothly to its tracked orbit by ${day(d.raiseEnd)} UTC (an assumed ${Math.round((d.raiseEnd-d.raiseStart)/DAY)}-day raising; real burn times are not public). From there its tracked orbit takes over (handover gap ${Math.round(d.residualKm)} km).`;
+}
+// A deployed satellite is in launch mode until its display is back in sync with its tracked orbit:
+// handover for a modeled orbit raising, otherwise its element epoch (when the phase shift reaches zero).
+function launchModeUntil(id){const d=deployments[id];if(!d||isRocket(id))return null;return d.mode==='raised'?d.raiseEnd:objects[indexById.get(id)]?.epoch??null;}
+function updateLaunchModeColors(){
+  for(const id of pins){const track=scene.tracks.get(id);if(!track)continue;const d=deployments[id],until=launchModeUntil(id);
+    scene.setTrackColor(id,d&&until!==null&&time>=d.time&&time<until?LAUNCH_MODE_COLOR:track.baseColor);}
 }
 function launchEventsHTML(launch){
   const keep=/^(Max-Q|MECO|Stage 2 Separation|SECO|SES|Fairing|Starlink Deployment|Payload|Dragon Separation|Kick Stage|Orbital Insertion|Stage 1 Landing$|Starship Landing$|Starship Catch)/;
@@ -243,7 +251,7 @@ function tick(now){
   }
   if(pair&&time>=pair.a.time+(pair.b.time-pair.a.time)*.35&&!batchPending&&!nextPair&&pair.b.time<moon.end)requestBatch(pair.b.time);
   if(!pathsPending&&Math.abs(time-lastPaths)>pathRefreshAfter)requestPaths();
-  missionPath();scene.render(time,horizon,states());frameCount++;
+  missionPath();updateLaunchModeColors();scene.render(time,horizon,states());frameCount++;
   $('timeline-cursor').style.left=`${100*(time-moon.start)/(moon.end-moon.start)}%`;
   if(now-lastUI>1000){fps=frameCount*1000/(now-lastUI);frameCount=0;lastUI=now;updateUI();updatePads();}
 }
@@ -380,7 +388,7 @@ async function init(){
   window.catalogMarkerDiagnostics=()=>{const rect=scene.renderer.domElement.getBoundingClientRect();return [...scene.pads.values(),...scene.tracks.values()].filter(m=>m.marker.visible).map(m=>{
     const world=m.marker.getWorldPosition(new scene.earth.position.constructor()),p=world.clone().project(scene.camera);
     return {x:rect.left+(p.x+1)*rect.width/2,y:rect.top+(1-p.y)*rect.height/2,front:!scene.occluded(world)&&Math.abs(p.x)<1&&Math.abs(p.y)<1,behind:scene.occluded(world),opacity:m.marker.material.opacity,label:{hidden:m.label.el.hidden,behind:m.label.el.classList.contains('behind'),text:m.label.el.textContent},color:'#'+m.marker.material.color.getHexString()};});};
-  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,ascent:ascent?{start:ascentSeries.start,end:ascentSeries.end,altitudeKm:ascent.altitudeKm,crossPlaneKm:ascent.crossPlaneKm,perigeeKm:ascent.perigeeKm,apogeeKm:ascent.apogeeKm,orbitSource:ascent.orbitSource,insertionTime:ascent.insertionTime}:null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,launchToVehicleKm:(()=>{if(!selectedLaunch||!ascent||!pair)return null;const v=ascentSeries&&time>=ascentSeries.start&&time<=ascentSeries.end?ascentSeries.stateAt(time):null;if(!v)return null;const d=launchObjects(selectedLaunch).map(i=>scene.state(i,time)).filter(Boolean).map(s=>Math.hypot(s[0]-v[0],s[1]-v[1],s[2]-v[2]));return d.length?{min:Math.min(...d),max:Math.max(...d),n:d.length}:null;})(),highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackLabels:[...scene.tracks.values()].map(t=>t.label.el.textContent),trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
+  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,ascent:ascent?{start:ascentSeries.start,end:ascentSeries.end,altitudeKm:ascent.altitudeKm,crossPlaneKm:ascent.crossPlaneKm,perigeeKm:ascent.perigeeKm,apogeeKm:ascent.apogeeKm,orbitSource:ascent.orbitSource,insertionTime:ascent.insertionTime}:null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,launchToVehicleKm:(()=>{if(!selectedLaunch||!ascent||!pair)return null;const v=ascentSeries&&time>=ascentSeries.start&&time<=ascentSeries.end?ascentSeries.stateAt(time):null;if(!v)return null;const d=launchObjects(selectedLaunch).map(i=>scene.state(i,time)).filter(Boolean).map(s=>Math.hypot(s[0]-v[0],s[1]-v[1],s[2]-v[2]));return d.length?{min:Math.min(...d),max:Math.max(...d),n:d.length}:null;})(),highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackColors:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,t.color])),trackLabels:[...scene.tracks.values()].map(t=>t.label.el.textContent),trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
   requestAnimationFrame(tick);
 }
 init().catch(error=>{$('loading').textContent=`Unable to start: ${error.message}`;message(error.message);});

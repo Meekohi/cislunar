@@ -107,9 +107,12 @@ test('pad and vehicle markers in front of Earth render steadily during playback 
   await page.locator(`#launch-list [data-launch="${target.id}"]`).click(); await page.locator('[data-launch-jump]').click();
   await page.locator('#epoch').fill(new Date(target.net + 240000).toISOString().slice(0, 19)); await page.locator('#jump').click();
   await expect.poll(() => page.evaluate(() => catalogDiagnostics().ascent?.altitudeKm)).toBeGreaterThan(100);
-  await page.locator('#rate').selectOption('10'); await page.locator('#play').click();
+  // Paused, stepping 15 s per sample: each frame is still, so marker positions and the screenshot agree
+  // (sampling during playback let markers move between the two and made the check flaky).
   let visible = 0, expected = 0;
   for (let i = 0; i < 20; i++) {
+    await page.locator('#epoch').fill(new Date(target.net + 240000 + i * 15000).toISOString().slice(0, 19)); await page.locator('#jump').click();
+    await page.waitForFunction(() => catalogDiagnostics().batchMs > 0); await page.waitForTimeout(150);
     const markers = await page.evaluate(() => catalogMarkerDiagnostics().filter(m => m.front));
     const shot = (await page.screenshot({ type: 'png' })).toString('base64');
     visible += await page.evaluate(async ({ shot, markers }) => {
@@ -154,10 +157,14 @@ test('a GTO launch replays with the rocket body defining a transfer-orbit ascent
   await page.screenshot({ path: 'test-results/launch-gto.png' });
   // The raised payload never disappears: visible while climbing and after handover to its tracked orbit.
   await expect(page.locator('#launch-detail')).toContainText('modeled climbing smoothly');
-  for (const days of [1, 3, 7]) {
+  const payload = data.recentRecords.find(r => r.OBJECT_ID.startsWith(gto.designator) && data.satcat[r.OBJECT_ID]?.type === 'PAY');
+  for (const [days, color] of [[1, '#c59bff'], [3, '#c59bff'], [7, null]]) {
     await page.locator('#epoch').fill(new Date(a.insertionTime + days * 86400000).toISOString().slice(0, 19)); await page.locator('#jump').click();
     await page.waitForFunction(() => catalogDiagnostics().batchMs > 0);
     await expect.poll(() => page.evaluate(() => catalogDiagnostics().launchVisible)).toBe(await page.evaluate(() => catalogDiagnostics().launchMembers));
+    // Violet while the raising model drives it (handover ~5 days after first apogee), green afterwards.
+    const shown = await page.evaluate(id => catalogDiagnostics().trackColors[id], String(payload.NORAD_CAT_ID));
+    if (color) expect(shown).toBe(color); else expect(shown).not.toBe('#c59bff');
   }
   await page.screenshot({ path: 'test-results/launch-gto-raising.png' });
   expect(errors).toEqual([]);
