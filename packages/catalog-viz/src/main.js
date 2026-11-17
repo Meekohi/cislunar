@@ -4,6 +4,8 @@ import { CatalogScene, COLORS, LAUNCH_MODE_COLOR } from './scene.js';
 import { statusClass, countdown, shortDate, preciseNet } from './launch-format.js';
 import './style.css';
 import { INTERESTING_ORBITS, MISSION_CONFIG } from './presets.js';
+import { EARTH_MOON_SYSTEM, getEarthMoonPreset } from '@cislunar/scenarios/earth-moon';
+const CYCLER_PERIOD_S=Object.fromEntries(['earth-moon-cycler-11','earth-moon-cycler-33'].map(id=>[id,getEarthMoonPreset(id).duration*EARTH_MOON_SYSTEM.timeSeconds]));
 
 const $=id=>document.getElementById(id), format=time=>new Date(time).toISOString().replace('T',' ').slice(0,19)+' UTC';
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -21,7 +23,11 @@ document.querySelector('#app').innerHTML=`
       <p id="path-note" class="hint"></p><div class="legend"><span><i class="past"></i>Earlier prediction</span><span><i class="future"></i>Forecast</span><span><i class="launch-mode"></i>Launch mode</span></div></section>
     <section><label class="search-label" for="search">Find a satellite</label><input id="search" type="search" placeholder="Name or NORAD ID…" autocomplete="off"><p id="search-count" class="hint"></p><div id="results" class="results"></div></section>
     <section><h2>Mission trajectories & references</h2><div id="missions"></div><label class="check"><input id="lagrange" type="checkbox" checked>L1–L5 <span class="badge">approximate</span></label><label class="check"><input id="moon-orbit" type="checkbox" checked>Moon orbit reference</label></section>
-    <details><summary>Add a test spacecraft</summary><p class="hint">Circular Earth seed in J2000 axes. Numerically propagated with Earth, Moon and Sun point masses; no drag or J2.</p><form id="custom-form"><div class="fields"><label class="field">Altitude · km<input id="altitude" type="number" min="150" max="100000" value="400" required></label><label class="field">Inclination · °<input id="inclination" type="number" min="0" max="180" step="0.1" value="51.6" required></label></div><button id="add-custom" type="submit">Propagate 24 hours</button><button id="remove-custom" type="button" hidden>Remove</button><p id="custom-status" class="hint"></p></form></details>
+    <details><summary>Add a test spacecraft</summary><div class="launch-tabs" role="group" aria-label="Test spacecraft type"><button type="button" data-craft="circular" aria-pressed="true">Earth orbit</button><button type="button" data-craft="cycler" aria-pressed="false">Cycler</button></div>
+      <form id="cycler-form" hidden><p class="hint">An Earth–Moon cycler from Orbit Lab (idealized circular three-body model), corrected into a continuous trajectory of the dated Earth–Moon–Sun model by multiple shooting, starting at the current clock time. If no fully ballistic solution is found, the fewest burns needed are reported.</p>
+      <div class="fields"><label class="field">Cycler<select id="cycler-id"><option value="earth-moon-cycler-11">(1,1) · 44.7 d</option><option value="earth-moon-cycler-33">(3,3) · 84.7 d</option></select></label><label class="field">Cycles<input id="cycler-cycles" type="number" min="0.25" max="4" step="0.25" value="1" required></label></div>
+      <button id="run-cycler" type="submit">Correct in real ephemeris</button><p id="cycler-status" class="hint"></p></form>
+      <div id="circular-craft"><p class="hint">Circular Earth seed in J2000 axes. Numerically propagated with Earth, Moon and Sun point masses; no drag or J2.</p><form id="custom-form"><div class="fields"><label class="field">Altitude · km<input id="altitude" type="number" min="150" max="100000" value="400" required></label><label class="field">Inclination · °<input id="inclination" type="number" min="0" max="180" step="0.1" value="51.6" required></label></div><button id="add-custom" type="submit">Propagate 24 hours</button></form></div><button id="remove-custom" type="button" hidden>Remove test spacecraft</button><p id="custom-status" class="hint"></p></details>
     <details><summary>Data & accuracy</summary><p>SGP4 predictions from CelesTrak GP elements, aligned to J2000-like axes. Positions are not live telemetry. Age beyond 7 days is flagged, not an accuracy guarantee.</p><p>Moon, Sun, LRO and TESS use cached JPL Horizons ICRF vectors. ARTEMIS P1/P2 use SSCWeb long-term predictions in J2000 axes, with velocities estimated from positions. These are not reconstructed current orbits. The rotating view follows the actual Moon; Lagrange markers are instantaneous circular-model approximations.</p><p>Launch schedule and pads from The Space Devs Launch Library 2; objects are grouped by international designator. Recently launched objects come from CelesTrak's last-30-days GP group, or, where no official elements exist yet, SpaceX-supplied Starlink ephemerides (CelesTrak SupGP, temporary IDs). Objects are hidden before their launch; positions soon after liftoff extrapolate the earliest available elements and are not ascent tracking.</p><p id="launch-provenance"></p><p id="coverage"></p><p>Catalog refresh: <code>npm run data:refresh:catalog</code></p><a href="https://celestrak.org/NORAD/documentation/gp-data-formats.php" target="_blank" rel="noreferrer">CelesTrak GP documentation ↗</a><br><a href="https://ssd.jpl.nasa.gov/horizons/manual.html" target="_blank" rel="noreferrer">JPL Horizons documentation ↗</a><br><a href="https://ll.thespacedevs.com/docs/" target="_blank" rel="noreferrer">Launch Library 2 documentation ↗</a></details>
     <button id="export" class="export">Export pinned states & sources ↓</button>
   </aside>
@@ -36,7 +42,7 @@ document.querySelector('#app').innerHTML=`
 mountAppNavigation('catalog');
 let scene,worker,snapshot,ephemerides,moon,sun,lro,missionData,objects=[],indexById,ready=false,playing=true,time=0,speed=1,horizon=86_400_000;
 let pair=null,nextPair=null,batchPending=false,batchRequest=0,pathsRequest=0,pathsPending=false,lastPaths=-Infinity,pathRefreshAfter=horizon*.2;
-let custom=null,customSeries=null,lastUI=0,frameCount=0,fps=0,previousFrame=performance.now();
+let custom=null,customSeries=null,referenceSeries=null,lastUI=0,frameCount=0,fps=0,previousFrame=performance.now();
 const missions=new Map();
 let launchData=null,launches=[],launchIndex=new Map(),objectsByPrefix=new Map(),recordSource=new Map(),allRecords=[],selectedLaunch=null,launchListMode='recent',launchListKey='',scheduleTimer=null,ascent=null,ascentSeries=null,ascentRequest=0,eventsOpen=false,deployments={},releaseInfo=null;
 const pins=new Set(),groups=new Set(['LEO','MEO','GEO','HEO']);
@@ -110,6 +116,7 @@ function states(){
   const values=new Map();for(const id of pins)values.set(id,scene.state(indexById.get(id),time));
   for(const [id,mission] of missions)if(mission.enabled)values.set(id,coveredState(mission.provider,time));
   if(customSeries&&time>=customSeries.start&&time<=customSeries.end)values.set('custom',customSeries.stateAt(time));
+  if(referenceSeries&&time>=referenceSeries.start&&time<=referenceSeries.end)values.set('cycler-ref',referenceSeries.stateAt(time));
   if(ascentSeries&&time>=ascentSeries.start&&time<=ascentSeries.end)values.set('ascent',ascentSeries.stateAt(time));
   return values;
 }
@@ -122,7 +129,7 @@ function updateUI(){
   $('performance').textContent=pair?`${fps?Math.round(fps):'—'} fps · ${pair.ms.toFixed(0)} ms / catalog batch`:'';
   $('clock-status').textContent=!pair?'Preparing epoch…':!playing?'Paused':time>=pair.b.time-1&&!nextPair?'Waiting for propagation…':'Continuous playback · SGP4';
   for(const [id,mission] of missions){const p=mission.provider;$(id+'-status').textContent=`${mission.description} · ${time<p.start||time>p.end?'outside coverage':!coveredState(p,time)?'data gap':'covered'} · ${new Date(p.start).toISOString().slice(0,10)}–${new Date(p.end).toISOString().slice(0,10)}`;}
-  if(customSeries)$('custom-status').textContent=`Test craft · ${time<customSeries.start?'before launch':time>customSeries.end?'outside computed coverage':'numerical propagation'} · through ${format(customSeries.end)}`;
+  if(customSeries)$('custom-status').innerHTML=custom?.kind==='cycler'?cyclerSummary():`Test craft · ${time<customSeries.start?'before launch':time>customSeries.end?'outside computed coverage':'numerical propagation'} · through ${format(customSeries.end)}`;
   renderPins();renderLaunches();
 }
 
@@ -211,6 +218,12 @@ function launchModeUntil(id){const d=deployments[id];if(!d||isRocket(id))return 
 function updateLaunchModeColors(){
   for(const id of pins){const track=scene.tracks.get(id);if(!track)continue;const d=deployments[id],until=launchModeUntil(id);
     scene.setTrackColor(id,d&&until!==null&&time>=d.time&&time<until?LAUNCH_MODE_COLOR:track.baseColor);}
+}
+// Card text for a corrected cycler: strategy, burns, departures from the idealized pattern.
+function cyclerSummary(){
+  const c=custom,s=c.stats,km=x=>Math.round(x).toLocaleString(),days=((c.samples.at(-1)[0]-c.samples[0][0])/DAY).toFixed(1);
+  const burns=c.ballistic?'<b>Continuous ballistic trajectory</b>: no burns needed.':`<b>No ballistic solution</b> near the idealized pattern for this window; it needs <b>${c.burns.length} burns totaling ${c.totalDeltaVms.toFixed(0)} m/s</b> (${escape(c.strategy)}; largest ${Math.max(...c.burns.map(b=>b.dvMs)).toFixed(0)} m/s). The corrector minimizes the adjustment, not Δv, so this is an upper bound.`;
+  return `${burns} ${days} days from ${format(c.samples[0][0])}. Patch-point gaps ${(s.maxPositionDefectKm*1000).toFixed(1)} m / ${(s.maxVelocityDefectKmS*1e6).toFixed(2)} mm/s over ${s.segments} segments. Departure from the idealized pattern (dashed): mean ${km(s.meanDeviationKm)} km, max ${km(s.maxDeviationKm)} km. Closest lunar approach ${km(s.closestLunarAltitudeKm)} km (idealized ${km(s.closestLunarAltitudeIdealKm)} km). ${time<customSeries.start?'Starts later.':time>customSeries.end?'Computed interval has ended.':''}`;
 }
 function launchEventsHTML(launch){
   const keep=/^(Max-Q|MECO|Stage 2 Separation|SECO|SES|Fairing|Starlink Deployment|Payload|Dragon Separation|Kick Stage|Orbital Insertion|Stage 1 Landing$|Starship Landing$|Starship Catch)/;
@@ -322,6 +335,16 @@ async function init(){
       const shown=ascent.orbitSource==='rocket body'?ascent.samples.filter(r=>r[0]<=ascent.insertionTime):ascent.samples;
       ascentSeries=ephemeris({samples:shown});
       scene.setTrack('ascent',`${selectedLaunch?.rocket??'Vehicle'} · modeled`,shown.map(r=>[r[0],r.slice(1)]),'#ffd37a',{altitude:true,rocket:true});launchListKey='';renderLaunches();seek(time);
+    } else if(data.type==='cycler-progress'){
+      $('cycler-status').textContent=`${data.stage}${data.iteration!==undefined?` · iteration ${data.iteration}`:''}${data.maxPosition!==undefined?` · max gap ${data.maxPosition.toFixed(data.maxPosition<1?4:1)} km / ${(data.maxVelocity*1000).toFixed(data.maxVelocity<1e-3?4:1)} m/s`:''}`;
+    } else if(data.type==='cycler'){
+      custom={kind:'cycler',...data};customSeries=ephemeris({samples:data.samples});referenceSeries=ephemeris({samples:data.reference});
+      const name=$('cycler-id').selectedOptions[0].textContent.split(' ·')[0];
+      scene.setTrack('custom',`${name} cycler · ${data.ballistic?'ballistic':`${data.burns.length} burns`}`,data.samples.map(r=>[r[0],r.slice(1)]),'#ffb787',{altitude:true});
+      scene.setTrack('cycler-ref',`${name} idealized`,data.reference.map(r=>[r[0],r.slice(1)]),'#d8c67c',{dashed:true});
+      setHorizon(1209600);invalidatePaths();invalidateMissionPaths();
+      $('run-cycler').disabled=false;$('remove-custom').hidden=false;$('cycler-status').textContent='';updateUI();
+      message(`Cycler corrected in ${(data.ms/1000).toFixed(1)} s: ${data.ballistic?'continuous ballistic trajectory':`${data.burns.length} burns, ${data.totalDeltaVms.toFixed(0)} m/s total`}.`);
     } else if(data.type==='custom'){
       custom=data.orbit;customSeries=ephemeris(custom);scene.setTrack('custom','Test spacecraft',custom.samples.map(r=>[r[0],r.slice(1)]),'#ffb787');
       $('add-custom').disabled=false;$('remove-custom').hidden=false;updateUI();message(`Test spacecraft propagated in ${data.ms.toFixed(0)} ms.`);
@@ -329,6 +352,7 @@ async function init(){
       if(data.operation==='batch'&&data.request===batchRequest){batchPending=false;setPlaying(false);}
       if(data.operation==='paths'){pathsPending=false;if(data.request===pathsRequest)lastPaths=time;else requestPaths();}
       if(data.operation==='custom')$('add-custom').disabled=false;
+      if(data.operation==='cycler'){$('run-cycler').disabled=false;$('cycler-status').textContent=`Correction failed: ${data.message}`;}
       message(`${data.operation}: ${data.message}`);
     }
   };
@@ -384,7 +408,15 @@ async function init(){
     $('add-custom').disabled=true;$('custom-status').textContent='Integrating Earth–Moon–Sun gravity…';
     worker.postMessage({type:'custom',settings:{epoch:time,altitudeKm:Number($('altitude').value),inclinationDeg:Number($('inclination').value),durationSeconds}});
   };
-  $('remove-custom').onclick=()=>{custom=customSeries=null;scene.removeTrack('custom');$('remove-custom').hidden=true;$('custom-status').textContent='';};
+  $('remove-custom').onclick=()=>{custom=customSeries=referenceSeries=null;scene.removeTrack('custom');scene.removeTrack('cycler-ref');$('remove-custom').hidden=true;$('custom-status').textContent='';};
+  document.querySelector('[data-craft]').parentElement.onclick=event=>{const kind=event.target.closest('[data-craft]')?.dataset.craft;if(!kind)return;
+    document.querySelectorAll('[data-craft]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.craft===kind)));$('cycler-form').hidden=kind!=='cycler';$('circular-craft').hidden=kind!=='circular';};
+  $('cycler-form').onsubmit=event=>{
+    event.preventDefault();const id=$('cycler-id').value,period=CYCLER_PERIOD_S[id],cycles=Number($('cycler-cycles').value),durationSeconds=Math.min(cycles*period,(moon.end-time)/1000-3600);
+    if(durationSeconds<86400){message('Not enough cached Moon/Sun coverage after the current time for a cycler.');return;}
+    $('run-cycler').disabled=true;$('cycler-status').textContent='Preparing first guess from the idealized cycler…';
+    worker.postMessage({type:'cycler',presetId:id,t0:time,durationSeconds});
+  };
   $('export').onclick=()=>{
     const payload={schemaVersion:1,launch:selectedLaunch,launchSources:launchData?.sources??null,epochUTC:new Date(time).toISOString(),stateFrame:'Earth-centered J2000-like (approximate ICRF alignment)',displayFrame:scene.frame,units:'km, km/s',catalog:{source:snapshot.source,fetchedAt:snapshot.fetchedAt,sha256:snapshot.sha256},
       ephemerides:Object.fromEntries(Object.entries(ephemerides.bodies).map(([key,{samples,...source}])=>[key,{...source,start:samples[0][0],end:samples.at(-1)[0]}])),
@@ -401,7 +433,7 @@ async function init(){
   window.catalogMarkerDiagnostics=()=>{const rect=scene.renderer.domElement.getBoundingClientRect();return [...scene.pads.values(),...scene.tracks.values()].filter(m=>m.marker.visible).map(m=>{
     const world=m.marker.getWorldPosition(new scene.earth.position.constructor()),p=world.clone().project(scene.camera);
     return {x:rect.left+(p.x+1)*rect.width/2,y:rect.top+(1-p.y)*rect.height/2,front:!scene.occluded(world)&&Math.abs(p.x)<1&&Math.abs(p.y)<1,behind:scene.occluded(world),opacity:m.marker.material.opacity,label:{hidden:m.label.el.hidden,behind:m.label.el.classList.contains('behind'),text:m.label.el.textContent},color:'#'+m.marker.material.color.getHexString()};});};
-  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,ascent:ascent?{start:ascentSeries.start,end:ascentSeries.end,altitudeKm:ascent.altitudeKm,crossPlaneKm:ascent.crossPlaneKm,perigeeKm:ascent.perigeeKm,apogeeKm:ascent.apogeeKm,orbitSource:ascent.orbitSource,insertionTime:ascent.insertionTime}:null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,launchToVehicleKm:(()=>{if(!selectedLaunch||!ascent||!pair)return null;const v=ascentSeries&&time>=ascentSeries.start&&time<=ascentSeries.end?ascentSeries.stateAt(time):null;if(!v)return null;const d=launchObjects(selectedLaunch).map(i=>scene.state(i,time)).filter(Boolean).map(s=>Math.hypot(s[0]-v[0],s[1]-v[1],s[2]-v[2]));return d.length?{min:Math.min(...d),max:Math.max(...d),n:d.length}:null;})(),highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackColors:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,t.color])),trackLabels:[...scene.tracks.values()].map(t=>t.label.el.textContent),trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
+  window.catalogDiagnostics=()=>({ready,count:objects.length,time,frame:scene.frame,pins:[...pins],batchMs:pair?.ms,fps,custom:!!custom,customKind:custom?.kind??null,cycler:custom?.kind==='cycler'?{ballistic:custom.ballistic,burns:custom.burns.length,totalDeltaVms:custom.totalDeltaVms,stats:custom.stats,strategy:custom.strategy}:null,drawCalls:scene.renderer.info.render.calls,camera:scene.camera.position.toArray(),paths:scene.tracks.size,missions:[...missions.values()].filter(m=>m.enabled).map(m=>m.id),horizon,launch:selectedLaunch?.id??null,ascent:ascent?{start:ascentSeries.start,end:ascentSeries.end,altitudeKm:ascent.altitudeKm,crossPlaneKm:ascent.crossPlaneKm,perigeeKm:ascent.perigeeKm,apogeeKm:ascent.apogeeKm,orbitSource:ascent.orbitSource,insertionTime:ascent.insertionTime}:null,launchVisible:selectedLaunch&&pair?launchObjects(selectedLaunch).filter(i=>pair.a.valid[i]).length:0,launchMembers:selectedLaunch?launchObjects(selectedLaunch).length:0,launchToVehicleKm:(()=>{if(!selectedLaunch||!ascent||!pair)return null;const v=ascentSeries&&time>=ascentSeries.start&&time<=ascentSeries.end?ascentSeries.stateAt(time):null;if(!v)return null;const d=launchObjects(selectedLaunch).map(i=>scene.state(i,time)).filter(Boolean).map(s=>Math.hypot(s[0]-v[0],s[1]-v[1],s[2]-v[2]));return d.length?{min:Math.min(...d),max:Math.max(...d),n:d.length}:null;})(),highlighted:scene.highlighted,pads:[...scene.pads.values()].map(p=>p.text),launches:launches.length,launchGroups:launchIndex.size,trackColors:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,t.color])),trackLabels:[...scene.tracks.values()].map(t=>t.label.el.textContent),trackSamples:Object.fromEntries([...scene.tracks].map(([id,t])=>[id,{count:t.samples.length,start:t.samples[0]?.[0],end:t.samples.at(-1)?.[0]}]))});
   requestAnimationFrame(tick);
 }
 init().catch(error=>{$('loading').textContent=`Unable to start: ${error.message}`;message(error.message);});

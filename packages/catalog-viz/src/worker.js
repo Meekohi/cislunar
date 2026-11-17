@@ -1,3 +1,5 @@
+import { getEarthMoonPreset, EARTH_MOON_SYSTEM } from '@cislunar/scenarios/earth-moon';
+import { cyclerGuess, correctCycler } from '@cislunar/catalog';
 import { compileCatalog, catalogFrame, satelliteState, rawSatelliteState, ephemeris, numericalOrbit, pathWindow, ascentModel, alignToVehicle, planLaunch, ASCENT } from '@cislunar/catalog';
 
 let objects = [], byId, moon, sun;
@@ -35,6 +37,14 @@ self.onmessage = async ({ data }) => {
         followUntil: p.followUntil, performer: p.raise?.performer ?? null, profile: p.raise?.profile ?? null, note: p.note }]));
       const research = plan.research ? { id: plan.research.id, note: plan.research.note, sources: plan.research.sources } : null;
       self.postMessage({ type: 'ascent', request: data.request, designator, model: plan.model, deployments, release: plan.release, research });
+    } else if (data.type === 'cycler') {
+      // Correct an Orbit Lab cycler into the dated Earth-Moon-Sun model (multiple shooting).
+      const preset = getEarthMoonPreset(data.presetId);
+      const guess = cyclerGuess({ seed: preset.state, mu: EARTH_MOON_SYSTEM.mu, moon, t0: data.t0, durationSeconds: data.durationSeconds });
+      let last = 0;
+      const result = correctCycler({ guess, moon, sun, onIteration: it => { const now = performance.now(); if (now - last > 150) { last = now; self.postMessage({ type: 'cycler-progress', ...it }); } } });
+      self.postMessage({ type: 'cycler', presetId: data.presetId, samples: result.samples, reference: guess.reference, burns: result.burns, totalDeltaVms: result.totalDeltaVms,
+        ballistic: result.ballistic, strategy: result.strategy, attempts: result.continuation, stats: result.stats, ms: performance.now() - started });
     } else if (data.type === 'custom') {
       const orbit = numericalOrbit({ ...data.settings, moon, sun });
       self.postMessage({ type: 'custom', orbit, ms: performance.now() - started });

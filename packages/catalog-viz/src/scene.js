@@ -131,11 +131,21 @@ export class CatalogScene {
     }
   }
   filter(groups) { this.visibleGroups=groups; this.material?.uniforms.groups.value.set(...['LEO','MEO','GEO','HEO'].map(g=>groups.has(g)?1:0)); }
-  setTrack(id, name, samples, color='#83ffd0', { altitude=false, rocket=false }={}) {
+  setTrack(id, name, samples, color='#83ffd0', { altitude=false, rocket=false, dashed=false }={}) {
     this.removeTrack(id);
     const marker=this.marker(rocket?ROCKET_COLOR:color,rocket?ROCKET_SIZE:7); if(rocket)marker.renderOrder=1;
     this.root.add(marker); const label=this.addLabel(name,marker,'selected-label'); label.el.style.color=rocket?ROCKET_COLOR:color;
-    const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{now:{value:0},horizon:{value:3600}},
+    // Dashed tracks (idealized references) are drawn in full, in their colour, with a dash every ~6 h.
+    const material=dashed?new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{now:{value:0},horizon:{value:3600},tint:{value:new THREE.Color(color)}},
+      vertexShader:`#include <common>
+        #include <logdepthbuf_pars_vertex>
+        attribute float epoch;varying float t;void main(){t=epoch;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        #include <logdepthbuf_vertex>
+        }`,
+      fragmentShader:`#include <logdepthbuf_pars_fragment>
+        uniform vec3 tint;varying float t;void main(){
+        #include <logdepthbuf_fragment>
+        if(fract(t/21600.)>.55)discard;gl_FragColor=vec4(tint,.55);}`}):new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{now:{value:0},horizon:{value:3600}},
       vertexShader:`#include <common>
         #include <logdepthbuf_pars_vertex>
         attribute float epoch;varying float t;void main(){t=epoch;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
