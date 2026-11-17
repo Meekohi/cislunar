@@ -57,6 +57,16 @@ export function createCR3BP(system) {
       out[5] = -(q1 + q2) * z;
       return out;
     },
+    // d(derivative)/d(state), 6x6 row-major nested arrays: [[0, I], [Hessian of effective potential, Coriolis]].
+    jacobian(_t, state) {
+      vector(state, 6);
+      const [x, y, z] = state, d1 = [x + mu, y, z], d2 = [x - 1 + mu, y, z];
+      const r1 = Math.hypot(...d1), r2 = Math.hypot(...d2), G = [[1, 0, 0], [0, 1, 0], [0, 0, 0]];
+      for (const [k, d, r] of [[1 - mu, d1, r1], [mu, d2, r2]])
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) G[i][j] += k * (3 * d[i] * d[j] / r ** 5 - (i === j ? 1 / r ** 3 : 0));
+      return [[0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1],
+        [...G[0], 0, 2, 0], [...G[1], -2, 0, 0], [...G[2], 0, 0, 0]];
+    },
     jacobi(state) {
       vector(state, 6);
       const [, , r1, r2] = geometry(mu, state);

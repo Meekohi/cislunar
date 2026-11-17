@@ -52,6 +52,16 @@ export function createPointMassModel({ id, bodies, frame, timeScale, originBodyI
       }
       return out;
     },
+    // d(derivative)/d(state): gravity gradient of every body; indirect terms do not depend on the state.
+    jacobian(t, state) {
+      vector(state, 6);
+      const G = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      for (const body of sources) {
+        const b = bodyState(body, t), d = [state[0] - b[0], state[1] - b[1], state[2] - b[2]], r = Math.hypot(...d);
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) G[i][j] += body.gm * (3 * d[i] * d[j] / r ** 5 - (i === j ? 1 / r ** 3 : 0));
+      }
+      return [[0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1], [...G[0], 0, 0, 0], [...G[1], 0, 0, 0], [...G[2], 0, 0, 0]];
+    },
     validateState(t, state) {
       vector(state, 6);
       for (const body of sources) {

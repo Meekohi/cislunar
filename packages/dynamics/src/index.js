@@ -5,3 +5,5 @@ export { createPointMassModel } from './point-mass.js';
 export { integrate, createIntegrator, sampleDenseStep, IntegrationError } from './integrator.js';
 export { propagate, createPropagation, planeCrossing } from './propagate.js';
 export { readJplOrbit } from './catalog.js';
+export { propagateSTM } from './variational.js';
+export { multipleShooting, blockTridiagonalSolve } from './shooting.js';
