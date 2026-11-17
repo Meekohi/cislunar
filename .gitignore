@@ -7,3 +7,7 @@ playwright-report/
 __pycache__/
 *.pyc
 .env
+# Kept locally, not published: hosting deployment records/backups and third-party documents.
+artifacts/deployments/
+research/papers/*.pdf
+research/reference/*.html

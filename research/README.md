@@ -2,7 +2,7 @@
 
 Collected **2026-11-08** for the cislunar JavaScript simulation project. Read the [concept notes](../docs/README.md) and [annotated bibliography](../docs/07-annotated-bibliography.md) for interpretation.
 
-- `papers/`: 11 downloaded PDF papers/reports/books, preserved as obtained.
+- `papers/`: 11 PDF papers/reports/books. They are not redistributed in the public repository (git-ignored); each entry in `sources.json` gives its original URL, so they can be downloaded into `papers/` locally. Archived HTML copies in `reference/` are likewise local-only.
 - `reference/`: 5 official HTML reference snapshots, a cycler-paper HTML snapshot, Richardson metadata, and video metadata.
 - `data/`: 2 raw, filtered JPL periodic-orbit API responses.
 - [sources.json](sources.json): 21 records with source URLs, retrieval date, local paths, file sizes, SHA-256 hashes, authors, and access status. Paths are relative to this folder.

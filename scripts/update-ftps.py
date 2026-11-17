@@ -32,8 +32,8 @@ def main():
     root = Path(directory).resolve()
     password = helpers.hosting_password()
     ftp = helpers.SecureFTP(context=ssl.create_default_context(), timeout=30)
-    ftp.connect(helpers.HOST, 21)
-    ftp.login(helpers.USER, password)
+    ftp.connect(helpers.setting('FTPS_HOST'), 21)
+    ftp.login(helpers.setting('FTPS_USER'), password)
     del password
     ftp.prot_p()
     home = ftp.pwd().rstrip('/')

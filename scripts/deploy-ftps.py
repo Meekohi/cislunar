@@ -3,6 +3,7 @@
 Usage: python3 scripts/deploy-ftps.py backup|publish-apps|publish-index DEPLOYMENT_DIR
 Passwords are prompted for, kept in memory, and never written to the deployment.
 """
+import base64
 import ftplib
 import getpass
 import os
@@ -13,24 +14,40 @@ from pathlib import Path, PurePosixPath
 import ssl
 import sys
 
-HOST = 'ftps-host.example'
-USER = 'ftps-user@example'
 ENV_FILE = Path(__file__).resolve().parent.parent / '.env'
 
 
-def hosting_password():
-    """FTPS_PASSWORD from the environment or the git-ignored .env, else a prompt.
-
-    The value is never printed or written anywhere by these scripts."""
-    value = os.environ.get('FTPS_PASSWORD', '')
-    if not value and ENV_FILE.exists():
+def _env():
+    """Settings from the environment, falling back to the git-ignored .env (must be chmod 600)."""
+    values = {}
+    if ENV_FILE.exists():
         if ENV_FILE.stat().st_mode & 0o077:
             raise RuntimeError(f'{ENV_FILE} is readable by other users; run: chmod 600 {ENV_FILE}')
         for line in ENV_FILE.read_text().splitlines():
             key, sep, raw = line.strip().partition('=')
-            if sep and key.strip() == 'FTPS_PASSWORD':
-                value = raw.strip().strip('\'"')
-    return value or getpass.getpass('Hosting password: ')
+            if sep and not key.startswith('#'):
+                values[key.strip()] = raw.strip().strip('\'"')
+    values.update({k: v for k, v in os.environ.items() if k.startswith('FTPS_') and v})
+    return values
+
+
+def setting(name):
+    value = _env().get(name, '')
+    if not value:
+        raise RuntimeError(f'Set {name} in .env (see .env.example)')
+    return value
+
+
+def hosting_password():
+    """FTPS_PASSWORD, or FTPS_PASSWORD_B64 (base64-encoded), from the environment or .env; else a prompt.
+
+    The value is never printed or written anywhere by these scripts."""
+    values = _env()
+    if values.get('FTPS_PASSWORD'):
+        return values['FTPS_PASSWORD']
+    if values.get('FTPS_PASSWORD_B64'):
+        return base64.b64decode(values['FTPS_PASSWORD_B64'], validate=True).decode()
+    return getpass.getpass('Hosting password: ')
 
 
 class SecureFTP(ftplib.FTP_TLS):
@@ -81,8 +98,8 @@ def main():
     root = Path(directory).resolve()
     password = hosting_password()
     ftp = SecureFTP(context=ssl.create_default_context(), timeout=30)
-    ftp.connect(HOST, 21)
-    ftp.login(USER, password)
+    ftp.connect(setting('FTPS_HOST'), 21)
+    ftp.login(setting('FTPS_USER'), password)
     del password
     ftp.prot_p()
     home = ftp.pwd().rstrip('/')
@@ -97,7 +114,7 @@ def main():
                 raise RuntimeError('An apps directory already exists; review it before deploying')
             (root / 'backup').mkdir(parents=True)
             (root / 'backup/index.html').write_bytes(original)
-            manifest = {'host': HOST, 'username': USER, 'webRoot': web,
+            manifest = {'webRoot': web,
                         'originalHomepageSha256': sha(original),
                         'remoteBackup': home + '/deployment_backups/cislunar/' + root.name + '/index.html',
                         'sourceCommit': '8bde35d1dedd81ec604815c5126fd38086a78bc8',
