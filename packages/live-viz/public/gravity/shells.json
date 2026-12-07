@@ -1,0 +1,28 @@
+{
+  "radiusKm": 1738.0,
+  "gm": 4902800122445.3,
+  "degree": 719,
+  "shells": [
+    {
+      "id": "iso-30",
+      "nominalKm": 30,
+      "level": 1.5684824617269877,
+      "minMeters": -1755,
+      "maxMeters": 1862
+    },
+    {
+      "id": "iso-150",
+      "nominalKm": 150,
+      "level": 1.3754354336614445,
+      "minMeters": -831,
+      "maxMeters": 1067
+    },
+    {
+      "id": "iso-500",
+      "nominalKm": 500,
+      "level": 0.9788677579091866,
+      "minMeters": -553,
+      "maxMeters": 531
+    }
+  ]
+}
