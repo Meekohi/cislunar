@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1921">
+  <title>Lunar gravity atlas · Cislunar</title>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <a class="brand" href="./"><i aria-hidden="true"></i>Cislunar</a>
+    </header>
+    <main>
+      <div class="introduction">
+        <h1>Lunar gravity atlas</h1>
+        <p>Explore variations in the Moon’s gravity measured by NASA’s twin GRAIL orbiters.</p>
+      </div>
+      <div class="workspace">
+        <section class="map" aria-label="Lunar gravity globe">
+          <div class="map-heading"><strong id="map-title">Mascons</strong><span>Orthographic <span class="projection-word">projection</span></span></div>
+          <div class="viewport">
+            <canvas id="globe" tabindex="0" aria-label="Interactive lunar globe" aria-describedby="gestures">Lunar gravity map. Use the basin buttons to inspect gravity values.</canvas>
+            <div class="north" aria-hidden="true">N<i></i></div>
+            <div class="zoom" aria-label="Map controls">
+              <button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+              <button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+              <button id="reset" aria-label="Reset view" title="Reset view">↺</button>
+            </div>
+            <div id="loading" role="status"><span>Loading gravity field…</span> <button id="retry" hidden>Retry</button></div>
+          </div>
+          <div class="legend">
+            <div class="legend-heading"><strong id="legend-title">Gravity disturbance</strong><span id="legend-unit">milligals (mGal)</span></div>
+            <div id="ramp"></div><div id="ticks"></div>
+          </div>
+        </section>
+        <aside>
+          <section class="layer-panel">
+            <h2>View</h2>
+            <div class="tabs view-modes" role="group" aria-label="View mode">
+              <button id="surface-mode" aria-pressed="true">Surface maps</button>
+              <button id="shell-mode" aria-pressed="false">3D isosurfaces</button>
+            </div>
+            <div id="surface-controls">
+            <h3>Gravity layer</h3>
+            <div class="tabs" role="group" aria-label="Gravity layer">
+              <button data-layer="mascons" aria-pressed="true">Mascons</button>
+              <button data-layer="free-air" aria-pressed="false">Free-air gravity</button>
+            </div>
+            <div id="descriptions"></div>
+            <label class="relief-toggle"><input type="checkbox" id="relief-toggle" aria-controls="globe" aria-describedby="relief-scale"> 3D gravity surface</label>
+            <p id="relief-scale" hidden>Height exaggerates the gravity variation. At −200, 0 and +200 mGal, the surface rises 9%, 18% and 27% of a lunar radius above the globe.</p>
+            </div>
+            <div id="shell-controls" hidden>
+              <p class="shell-intro">Each shell connects points with the same gravitational acceleration. Small-scale variations fade farther from the Moon.</p>
+              <h3>Inspect by nominal altitude</h3>
+              <div id="shell-levels" role="group" aria-label="Shell to inspect"></div>
+              <label class="shell-check"><input type="checkbox" id="nested" checked> Show surrounding shells</label>
+              <fieldset id="shell-gain">
+                <legend>Shape exaggeration</legend>
+                <label><input type="radio" name="gain" value="1" checked>1×</label>
+                <label><input type="radio" name="gain" value="120">120×</label>
+              </fieldset>
+              <p class="shell-hint">Exaggeration scales the bumps and dips around each nominal altitude. Colors and readings show the physical values.</p>
+            </div>
+          </section>
+          <section class="inspector">
+            <h2 id="reading-title">Surface reading</h2>
+            <div aria-live="polite" aria-atomic="true">
+              <div class="location"><i aria-hidden="true"></i><strong id="place"></strong></div>
+              <div id="coordinates"></div>
+              <div class="reading"><output id="value">—</output> <span id="reading-unit">mGal</span></div>
+              <p id="departure" hidden></p>
+            </div>
+            <h3>Go to basin</h3><div id="basins"></div>
+          </section>
+          <section class="details">
+            <h2>Map reference</h2>
+            <dl>
+              <dt>Gravity model</dt><dd id="model"></dd>
+              <dt>Harmonic degrees</dt><dd id="band"></dd>
+              <dt>Reference radius</dt><dd>1,738 km</dd>
+              <dt>Body-fixed frame</dt><dd>Lunar principal axes</dd>
+              <dt id="correction-label">Terrain correction</dt><dd id="correction"></dd>
+              <dt id="range-label" hidden>Altitude range</dt><dd id="shell-range" hidden></dd>
+            </dl>
+            <a id="source" href="https://pgda.gsfc.nasa.gov/products/75" target="_blank" rel="noreferrer">NASA data &amp; methods ↗</a>
+          </section>
+        </aside>
+      </div>
+      <div class="map-footer">
+        <p id="gestures">Drag to rotate · Scroll to zoom · Click to sample<span class="keyboard"> · Arrow keys rotate, Enter samples the center</span></p>
+        <label><input type="checkbox" id="grid" checked> Coordinate grid</label>
+      </div>
+    </main>
+  </div>
+  <script type="module" src="./src/gravity/main.js"></script>
+</body>
+</html>
